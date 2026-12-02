@@ -109,7 +109,7 @@ READS = [
     ("creator_runs", (7,), CREATOR + "/runs"),
     ("creator_submissions", (7,), CREATOR + "/submissions"),
     ("challenge_assistants", (7,), CREATOR + "/assistants"),
-    ("csv_ground_truth", (7,), CREATOR + "/csv-ground-truth"),
+    ("submission_layout", (7,), CREATOR + "/submission-layout"),
     ("scoring_form", (7,), CREATOR + "/scoring-form"),
     ("agent_template", (7,), CREATOR + "/agent-template"),
     ("challenge_overview", (7,), CREATOR + "/overview"),
@@ -271,6 +271,19 @@ def test_a_file_owned_key_is_the_backend_400():
         _expect("challenge.toml (line 3)" in str(exc), str(exc))
     else:
         raise AssertionError("a file-owned key raises")
+
+
+def test_a_file_saved_by_content_goes_to_the_content_route():
+    """The code editor's save is `PUT …/files/content` (JSON); the multipart
+    upload is `PUT …/files`."""
+    c, rec = make_client(lambda *_: (200, {"message": "ok", "filename": "env.py"}))
+    c.update_env_file_content(7, "env.py", "x = 1\n")
+    _expect((rec.last["method"], rec.last["path"], rec.last["json"])
+            == ("PUT", CREATOR + "/env/files/content", {"filename": "env.py", "content": "x = 1\n"}),
+            rec.last)
+    c.update_benchmark_file_content(7, "agent.py", "class Agent: pass\n")
+    _expect((rec.last["method"], rec.last["path"])
+            == ("PUT", CREATOR + "/benchmark/files/content"), rec.last)
 
 
 # --------------------------------------------------------------------------- #
@@ -442,9 +455,27 @@ def test_update_settings_has_no_elo_keyword():
 
 def test_update_challenge_sends_is_award_points():
     c, rec = make_client(lambda *_: (200, {"ok": True}))
-    c.update_challenge(7, is_public=False, is_award_points=False)
-    _expect(rec.last["json"] == {"is_public": False, "is_award_points": False},
-            rec.last["json"])
+    c.update_challenge(7, is_award_points=False)
+    _expect(rec.last["json"] == {"is_award_points": False}, rec.last["json"])
+
+
+def test_update_challenge_does_not_publish():
+    """Making a challenge public is an admin's (the in-repo admin client):
+    the published SDK has no keyword for it, and sends nothing."""
+    c, rec = make_client(lambda *_: (200, {"ok": True}))
+    try:
+        c.update_challenge(7, is_public=True)
+    except TypeError:
+        _expect(rec.calls == [], "no request was sent")
+    else:
+        raise AssertionError("update_challenge accepted is_public=")
+
+
+def test_make_challenge_private_withdraws_it():
+    c, rec = make_client(lambda *_: (200, {"message": "Challenge updated successfully"}))
+    c.make_challenge_private(7)
+    _expect((rec.last["method"], rec.last["path"], rec.last["json"])
+            == ("PUT", "/creator_challenge/challenge/7", {"is_public": False}), rec.last)
 
 
 def test_update_settings_without_a_field_raises_before_any_request():

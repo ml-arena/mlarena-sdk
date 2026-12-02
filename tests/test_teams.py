@@ -271,7 +271,7 @@ ME = {
     "is_authenticated": True, "id": 2, "username": "alice",
     "email": "alice@example.com", "avatar_key": None,
     "is_admin": False,
-    "is_human_verified": True, "has_teacher_access": False,
+    "is_human_verified": True, "is_staff": False,
     "can_create_course": True, "max_courses_limit": 10, "active_course_count": 0,
     "github_login": None, "terms_accepted_at_ts": None,
 }

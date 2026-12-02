@@ -60,6 +60,55 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.29.0 — one name per field, publishing is an admin's
+
+Breaking for scripts that read course progress or publish a challenge, or
+that read `me()["has_teacher_access"]`.
+
+- **`me()["is_staff"]` replaces `has_teacher_access`.** True when you own or
+  assist an active course or challenge (archived ones give nothing); the admin
+  flag no longer counts, nor does having once owned a course. The console opens on
+  its Teacher side when it is true.
+- New: **`staffed()`** (`GET /api/author/staffed`, an `author` key): your
+  active courses and challenges, without counters, `{courses, challenges}`.
+  `workspace()` stays the full read (archived rows, counters, attention,
+  quotas).
+- **A challenge reference names its course**: `course_id` (None for an open
+  challenge) on every reference (`workspace()`, `staffed()`,
+  `challenge_overview()`, the course payloads), as on `challenge()`.
+- `list_courses(enrolled=True)`: only the courses you are enrolled in,
+  whatever their end date, archived ones included.
+- `course(slug)["can_edit"]`: you may open the course's workspace; unlike
+  `can_manage` it stays True with `as_student=True`.
+
+- **A progress cell names its fields as the leaderboard row does.** In
+  `my_progress()["challenges"]` and `course_progress()["students"][i]["challenges"]`,
+  `value` is now `score`, `n_runs` is `number_of_runs`, `best_submission_id`
+  is `submission_id` and `best_submission_name` is `submission_name`
+  (`LeaderboardRow`'s names; the cell is the student's line on that board).
+  The grade sheet CSV (`export_course_grades_csv`) keeps its column headers.
+- **`update_challenge` no longer takes `is_public`** (passing it raises
+  `TypeError`). Making an open challenge public is an admin's, in the
+  console; its owner withdraws it with `make_challenge_private(challenge_id)`.
+- `update_env_file_content` and `update_benchmark_file_content` call
+  `PUT …/env/files/content` and `PUT …/benchmark/files/content`: each file
+  route takes one body, the multipart upload (`upload_env_file`,
+  `upload_benchmark_file`) staying on `PUT …/files`. Same methods, same
+  replies; an older SDK's JSON save to `PUT …/files` is a 400.
+- The sign-in routes answer their refusals as every other route,
+  `{"error": …}` (they said `{"message": …}`); the SDK never calls them.
+- **A lesson's `mlarena:leaderboard` entry names its value `score`.** In
+  `lesson(...)["directives"]` and `preview_lesson(...)["directives"]`, each
+  entry of a `leaderboard` directive's `payload["entries"]` is `{rank,
+  username, submission_name, score}` (it said `value`). Every directive's
+  payload now has one declared shape per `type` (see `lesson`).
+- **`submission_layout(challenge_id)` replaces `csv_ground_truth`** (`GET
+  …/submission-layout`): it answers `{"submission_layout": …}` (it said
+  `ground_truth`), and an env file write of `y_test.csv`
+  (`upload_env_file`, `update_env_file_content`) names the layout
+  `submission_layout` too (it said `csv_ground_truth`). The old method is a
+  deprecated alias of the new one; the old route answers 410.
+
 ## 4.28.1 — what a challenge on hold refuses, in the docs
 
 No code change. `open_chat_session` documents the `on_hold` 409 a participant
@@ -2203,7 +2252,7 @@ Create a client. `api_key` is the full `mlk_<scope>_<lookup>_<secret>` token, `c
 
 ### Account
 
-- `client.me()` — who the token belongs to: `username`, `is_admin`, `has_teacher_access`, `can_create_course` with `max_courses_limit` / `active_course_count`, `github_login` (the linked GitHub account, or None) and `terms_accepted_at_ts` (when the account accepted the terms of use; None = not yet).
+- `client.me()` — who the token belongs to: `username`, `is_admin`, `is_staff` (you own or assist an active course or challenge, the ones `staffed()` lists), `can_create_course` with `max_courses_limit` / `active_course_count`, `github_login` (the linked GitHub account, or None) and `terms_accepted_at_ts` (when the account accepted the terms of use; None = not yet).
 - `client.accept_terms()` — accept the terms of use (<https://ml-arena.com/terms>) for your account: once, before your first challenge. An `author` key; not a `user` key, not a GitHub Actions run. Returns `{"terms_accepted_at_ts": …}` (the first date on a repeat). Until then every call that creates a challenge raises `PermissionDeniedError` with `err.body["reason"] == "terms_required"`. See "Terms of use" under "Authoring a challenge".
 - `client.profile()`, `client.update_profile(username=None, bio=None, personal_website=None, student_number=None, student_email=None, avatar_key=None)`.
 - `client.trusted_repositories()`, `client.add_trusted_repository("owner/name")`, `client.remove_trusted_repository(id)` — the repositories you do not own whose GitHub Actions runs may act as you.
@@ -2406,21 +2455,22 @@ exercise sets started at once: `start_challenge` answers 409 with the
 one to start another). An admin's own courses and challenges are not
 limited. Compute is paid from the owner's credits (`credits()`).
 
-- `client.workspace()` — everything you author in one read: `challenges` (each `{challenge, counters, created_at_ts, archived_at_ts, start_blockers, start_blockers_error}`; `challenge` is the reference: `id`, `name`, `slug`, `status`, `end_date_ts`, `is_public`, `kernel_version`, `kind_label`, `user_id`, `owner_username`, `role`, `can_edit`, `can_copy`, `statistics`), `courses`, the `attention` list (credits first: `credits_used`, `scheduled_work_paused`) and your `quotas`; needs an `author` key. `client.creator_challenges()` is its deprecated flat form.
+- `client.workspace()` — everything you author in one read: `challenges` (each `{challenge, counters, created_at_ts, archived_at_ts, start_blockers, start_blockers_error}`; `challenge` is the reference: `id`, `name`, `slug`, `status`, `end_date_ts`, `is_public`, `kernel_version`, `kind_label`, `user_id`, `owner_username`, `course_id` (None for an open challenge), `role`, `can_edit`, `can_copy`, `statistics`), `courses`, the `attention` list (credits first: `credits_used`, `scheduled_work_paused`) and your `quotas`; needs an `author` key. `client.creator_challenges()` is its deprecated flat form.
+- `client.staffed()` — your active courses and challenges, without counters: `{courses, challenges}`, archived ones left out; each challenge's `course_id` names its course (None for an open challenge). `workspace()` is the full read; needs an `author` key.
 - `client.creator_challenge(challenge_id)` — one of your challenges with its three sibling rows: `configuration`, `evaluation` and `environment`, each under its own column names, plus `config` (the flat config document: `values`, `origin` per key, `file_lines`, `file_in_sync`).
 - The challenge config — one document, two editors. From simple to advanced:
   1. **env.py only**: every key starts at its kind default; change what you need with `update_settings` (or the console's Config tab).
   2. **`challenge.toml`** beside env.py, holding only the keys your env relies on (e.g. `agent_max_time_per_step_second = 60.0`); `upload_env_file(cid, "challenge.toml")` applies it, and those keys become the file's (`update_settings` refuses them).
   3. **Challenge as code**: `export_config(cid, "challenge.toml")` writes every value you set, defaults commented; commit it with env.py and push the directory (`push_challenge`, or `mlarena challenge push` from a GitHub Actions workflow).
   `config_fields()` lists every key (group, level, who may write it, which kinds, frozen once started, allowed in the file); `config_schema()` is the file's JSON Schema. In a local test, `env.eval_context = mlarena.local.eval_context(".")` gives the env the platform's numbers (`self.eval_context["config"]["agent_max_time_per_step_second"]`).
-- `client.update_challenge(challenge_id, name=…, description=…, is_public=…)` — the challenge row.
+- `client.update_challenge(challenge_id, name=…, description=…, is_award_points=…, end_date_ts=…)` — the challenge row; `client.make_challenge_private(challenge_id)` withdraws an open challenge (making it public is an admin's, in the console).
 - `client.update_settings(challenge_id, …)` — the configuration + evaluation columns, under their own names: `simulation_timeout_sec`, `max_upload_size_bytes`, `max_upload_files`, `max_active_submissions_per_participant`, `submission_filename`, `metrics`, `window_days` (see [Metrics](#metrics)), `is_stop_after_deployment`, `deployment_nb_constraint_run`, `deployment_nb_initial_score_run`, `episode_budget_brackets`. Also `agent_max_time_per_step_second`, `simulation_max_steps` (the run limits), `render_delay_second` and `required_files`; `simulation_timeout_sec` at most the machine's `job_timeout_max_sec`. A key `challenge.toml` holds is refused (edit the file). The runtime: `machine_id` (from `machines(kernel_version)`), `env_cpu_request`, `env_cpu_limit`, `env_memory_request`, `env_memory_limit`, the `agent_*` sizing (kinds with `agent_containers`), `number_of_agents` (kinds with `multi_agent`). The keys only an admin sets (the data feed, `datagouv_topic_id`, GPUs, the env runtime image) are the console's. Answers `{"configuration": …, "evaluation": …, "config": …}`.
 - Env: `client.list_env_files(challenge_id)`, `upload_env_file`, `update_env_file_content`, `delete_env_file(challenge_id, filename)`, `check_env(challenge_id, content)` (the structural check, without saving). Saving or deleting `challenge.toml` applies or forgets the config file.
 - Bundle: `client.push_challenge(challenge_id, path, subpath=None, dry_run=False)` replaces the challenge's files with a directory (or a `.zip` / `.tar.gz` of it) in one all-or-nothing step: the env folder, `challenge.toml` applied, plus the overview, agent template and image when the bundle holds them. `client.import_challenge_from_github(challenge_id, "owner/name", ref=None, path=None, dry_run=False)` does the same from a public repository. Both answer the report: `env_files`, `env_changed`, `config`, `validation`, `ignored`, `source_revision`. `mlarena.make_bundle(directory)` builds the same archive.
 - Config: `client.config_fields()`, `client.config_schema()`, `client.export_config(challenge_id, path=None)`.
 - Benchmark: `client.list_benchmark_files(challenge_id)`, `upload_benchmark_file`, `update_benchmark_file_content`, `delete_benchmark_file(challenge_id, filename)`, `run_benchmark`, `benchmark_status` (`{run, checks}`: the run and the config's budgets checked against it).
 - Presentation: `client.challenge_markdown(challenge_id)` / `set_challenge_markdown`, `client.challenge_image(challenge_id, dest_dir=".")` / `set_challenge_image` / `delete_challenge_image`.
-- Agent template: `client.agent_template(challenge_id)` (the stored template, or the default one), `client.update_agent_template(challenge_id, …)`, `client.csv_ground_truth(challenge_id)` (file challenges).
+- Agent template: `client.agent_template(challenge_id)` (the stored template, or the default one), `client.update_agent_template(challenge_id, …)`, `client.submission_layout(challenge_id)` (file challenges).
 - Scoring form (file challenges, no Python): `client.scoring_form(challenge_id)` (the metrics with label and direction, the current choice, the ground truth's columns, `env_state`), `client.set_scoring_form(challenge_id, scoring_metric, scoring_target_column, scoring_id_column, submission_filename=None)` (generates `env.py`; a 409 once the file was edited by hand), `client.generate_scoring_baseline(challenge_id)` (a constant-prediction benchmark file, never the ground truth).
 - Lifecycle: `client.start_challenge(challenge_id, *, clean_redeploy_all=False)` (from `draft`, `stopped` or `ended`; `clean_redeploy_all=True` restarts and re-scores every eligible submission in one transaction, a 409 with `runs_in_flight` while a run is pending or running), `stop_challenge(challenge_id)` (from `started` to `stopped`), `end_challenge(challenge_id)` (from `started` to `ended`, now).
 - Changing a started challenge's scoring: `client.scoring_update(challenge_id)` (what a stop leaves in flight, what a re-score takes), `client.cancel_runs_in_flight(challenge_id)` (stopped or ended: cancels the pending runs and the lost running ones), `client.clean_redeploy_all(challenge_id, dry_run=True)` (the counts only).
@@ -2501,7 +2551,7 @@ method↔route table for the full surface.
 - `client.create_course(name, code=None, start_date, end_date, slug=None, description=None, visibility=None, ask_student_identity=None)` — any token scope (capped by `max_courses_limit`: 10 active, not archived, courses by default; admins exempt). `visibility` is `private` (default) or `public`; `ask_student_identity` is off unless you turn it on. Add challenges afterwards with `add_course_challenge`, or make a course and its challenge in one call with `create_challenge_for_class`. The response carries the course's `join_code` — the single enrollment token; students get it inside the join link `https://<console>/enroll/<join_code>`.
 - `client.enroll_in_course(join_code, student_email=None, student_number=None)` — join with the join link the teacher sent (`https://…/enroll/<join_code>`) or the token it ends with.
 - `client.enrollment_info(join_code)` — preview a course from its join link or token before enrolling (public).
-- `client.list_courses(show_all=False)` — your enrolled + active courses (a challenge's course is `challenge(id)["course_id"]`).
+- `client.list_courses(show_all=False, enrolled=False)` — your enrolled + active courses; `enrolled=True`: the courses you are enrolled in only, ended and archived ones included (a challenge's course is `challenge(id)["course_id"]`).
 
 **Author a whole course from a directory**
 
@@ -2625,7 +2675,7 @@ was started once (its exercises are registered then).
   - A course challenge's board is its class, with no filter: per-row `passed` (tri-state: `None` while the row has no ranked value) and `df.attrs["course_context"]` = `{course_id, pass_threshold, names_withheld}`. Unless you are a member of the course (enrolled, its owner, an assistant, an admin), `names_withheld` is `True`: the rows keep every column, with `username`, `avatar_key`, `submission_id`, `submission_name`, `team_id`, `team_name`, `team_members`, `datagouv_reuse`, `created_at_ts`, `last_end_run_ts`, `number_of_runs`, `action_time_max_sec`, `agent_metric_total_ram_max_bytes`, `agent_metric_vram_max_bytes` set to `None` and `can_open` `False`, and `q` / `around` are refused (400). That is a public course: a private course's challenges are its members' only (`NotFoundError`).
   - `top=N` — the first N rows (all of them without it). `me=True` puts your own row and its `window` neighbours (default 3) on `df.attrs["me"]`; `q="jo"` puts the matching usernames on `df.attrs["matches"]`; `df.attrs["total"]` counts every ranked row.
   - A refused query (an `aggregate` other than `"user"` / `"submission"`) is an `MLArenaError` with the server's reason, `status_code` and `body`.
-- A challenge's direction is its ranking spec's `order`, set through `metrics` before it starts. Course pass bars follow it: `passed` means `value >= pass_threshold` under `"desc"` and `value <= pass_threshold` under `"asc"` (see `metric` — the ranking spec — in `my_progress` / `course_progress`).
+- A challenge's direction is its ranking spec's `order`, set through `metrics` before it starts. Course pass bars follow it: `passed` means `score >= pass_threshold` under `"desc"` and `score <= pass_threshold` under `"asc"` (see `metric` — the ranking spec — in `my_progress` / `course_progress`).
 
 ### Metrics
 

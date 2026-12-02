@@ -299,8 +299,10 @@ class MLArenaClient:
         Mirrors ``GET /api/auth/current_user`` — the same payload the console
         loads on every page. Keys: ``is_authenticated``, ``id``, ``username``,
         ``email``, ``avatar_key``, ``is_admin``, ``is_human_verified``,
-        ``has_teacher_access`` (the teacher flag *or* admin *or* a
-        course-assistant row), ``can_create_course``, ``max_courses_limit``
+        ``is_staff`` (you own or assist an active course or challenge,
+        the ones `staffed()` lists; the admin flag does not count: the console opens on
+        its Teacher side when true; `staffed()` lists them),
+        ``can_create_course``, ``max_courses_limit``
         and ``active_course_count`` (the limit behind it and the active, not
         archived, courses you own; an admin is exempt from the limit),
         ``github_login`` (the GitHub account
@@ -881,6 +883,8 @@ class MLArenaClient:
         unless `archive_challenge` stamped it):
         `challenge` and `counters` as `challenge_overview` returns them
         (`challenge["role"]` is `"owner"` or `"assistant"`;
+        `challenge["course_id"]` names its course, None for an open
+        challenge;
         `challenge["can_edit"]` says whether you may open its workspace;
         `challenge["kernel_version"]` and `["kind_label"]` are None when the
         platform cannot tell the challenge's kind). `start_blockers` is
@@ -944,14 +948,37 @@ class MLArenaClient:
         """
         return self._json_call("GET", "/author/workspace", error_label="workspace")
 
+    def staffed(self) -> dict:
+        """Your active courses and challenges, without counters.
+
+        Mirrors `GET /api/author/staffed`: the light list the console's
+        Teacher side shows; `workspace()` is the Studio home's read, with
+        archived rows, counters, attention and quotas. Needs an `author` key
+        (a `user` key is refused: `PermissionDeniedError`). The rows are
+        always your own, an admin's too. Returns `{"courses", "challenges"}`,
+        each your own first, then the ones you assist, each group newest
+        first (courses: latest `start_date` first).
+
+        `courses`: the courses you own or assist on, archived ones left out.
+        A row is `{id, name, code, slug, visibility, archived_at_ts, role,
+        can_edit, owner_username, single_challenge_id}` (`single_challenge_id`
+        as on `workspace()`'s course rows).
+
+        `challenges`: every challenge you own or assist on, archived ones
+        and the challenges of an archived course left out, each as its
+        reference (see `challenge_overview`): `course_id` names its course
+        (one of `courses`), None for an open challenge.
+        """
+        return self._json_call("GET", "/author/staffed", error_label="staffed")
+
     def creator_challenges(self) -> list:
         """Deprecated: use `workspace()["challenges"]`.
 
         The challenges you own or assist on, built from `workspace()`: each
         item is the row's challenge reference (`id`, `name`, `slug`,
         `status`, `end_date_ts`, `is_public`, `kernel_version`, `kind_label`,
-        `user_id`, `owner_username`, `role`, `can_edit`, `can_copy`,
-        `statistics`) plus `created_at_ts`. The list route this method called
+        `user_id`, `owner_username`, `course_id`, `role`, `can_edit`,
+        `can_copy`, `statistics`) plus `created_at_ts`. The list route this method called
         (`GET /api/creator_challenge/challenges`) is gone, and with it
         `description`, `has_configuration`, `has_environment` and
         `machine_name` (read them from `creator_challenge(id)`). An admin
@@ -998,6 +1025,17 @@ class MLArenaClient:
         runs wait, its chat or exercise pod is stopped, Start and test runs
         are refused); `on_hold_message` says so for you (the owner, or
         another staff member) and where to ask for more, None otherwise.
+        `folder_size_bytes` is the space the challenge's folder takes on the
+        platform's shared disk (its env files and whatever its code wrote
+        there) at its last measurement, `folder_measured_at_ts` when that was
+        (the platform measures it after each run; both None until the first),
+        and `folder_size_cap_bytes` the cap (20 GiB, the same for every
+        challenge). Over the cap its runs are refused (409 `reason:
+        "folder_over_cap"` on a deploy, a benchmark run or a re-score; the
+        start blocker `folder_over_cap`) and its queued runs wait, until you
+        delete files and the next measurement finds it under the cap;
+        `folder_over_cap_message` is then the sentence every refusal says,
+        None otherwise.
 
         `config` is the challenge config as one flat document (the platform's
         modelmanager/PROCESS.md "Challenge config"): `values` — every config key the kind
@@ -1030,6 +1068,8 @@ class MLArenaClient:
         `out_of_credits` (the challenge's owner has no credits left on the
         balance its machine draws from, `credits()`: more come from an
         admin; never while credits are not enforced),
+        `folder_over_cap` (the challenge's folder is over its 20 GiB cap at
+        its last measurement, `folder_over_cap_message`: delete files),
         `started_challenges_cap` (a course challenge that is not an
         exercise set: its owner already has `max_started_challenges_limit`
         of them started, 10 unless an admin changed it; "Limit of started
@@ -1362,7 +1402,6 @@ class MLArenaClient:
     def update_challenge(self, challenge_id: int, *,
                            name: str | None = None,
                            description: str | None = None,
-                           is_public: bool | None = None,
                            is_award_points: bool | None = None,
                            end_date_ts: str | None | _Unset = _UNSET) -> dict:
         """Patch top-level challenge fields (author scope).
@@ -1374,14 +1413,12 @@ class MLArenaClient:
         the links and course material already pointing at it.
         ``description`` stays editable while it runs.
 
-        ``is_public`` and ``is_award_points`` are a challenge's with no
-        course: a course challenge is seen by whoever
-        reads its course and never awards points, so ``True`` on one is a
-        400. Changing either needs the owner's rights (403 for an
-        assistant), and making such a challenge public needs the publishing
-        right as well (an admin, for now); ``is_public=False`` is always the
-        owner's to set, so an owner can withdraw their challenge. A
-        private one is seen by its owner, its assistants and admins.
+        ``is_award_points`` is an open challenge's: a course challenge never
+        awards points, so ``True`` on one is a 400. Changing it needs the
+        owner's rights (403 for an assistant). Who sees an open challenge is
+        not set here: its owner makes it private with
+        `make_challenge_private`; making it public is an admin's, in the
+        console.
 
         ``end_date_ts`` schedules the end: an ISO-8601 instant in the future
         (``"2026-12-01T18:00:00Z"``; an offset is converted to UTC, a bare
@@ -1395,8 +1432,6 @@ class MLArenaClient:
             body["name"] = name
         if description is not None:
             body["description"] = description
-        if is_public is not None:
-            body["is_public"] = is_public
         if is_award_points is not None:
             body["is_award_points"] = is_award_points
         if end_date_ts is not _UNSET:
@@ -1413,6 +1448,23 @@ class MLArenaClient:
         if resp.status_code != 200:
             raise _failed(MLArenaError, "update_challenge", resp)
         return resp.json()
+
+    def make_challenge_private(self, challenge_id: int) -> dict:
+        """Withdraw an open challenge from everyone (author scope): hidden
+        from the public list, search and direct links; seen by its owner,
+        its assistants and admins.
+
+        Mirrors `PUT /api/creator_challenge/challenge/{id}` with
+        `{"is_public": false}`. The owner's right (403 for an assistant),
+        always theirs, even while it runs; a challenge already private is
+        left as it is. A course challenge is seen by whoever reads its
+        course: its course's visibility decides. Making a challenge public
+        again is an admin's, in the console.
+        """
+        return self._json_call(
+            "PUT", f"/creator_challenge/challenge/{challenge_id}",
+            json_body={"is_public": False}, error_label="make_challenge_private",
+        )
 
     @_refuses_removed_score_kwargs
     def update_settings(self, challenge_id: int, *,
@@ -1886,7 +1938,9 @@ class MLArenaClient:
                                 content: str) -> dict:
         """Write a text env file by content (e.g. a rendered env.py template).
 
-        JSON PUT to the same endpoint as `upload_env_file`. The backend runs
+        Mirrors `PUT /api/creator_challenge/challenge/{id}/env/files/content`
+        (`{"filename", "content"}`; `upload_env_file` is the multipart
+        upload of `PUT …/env/files`). The backend runs
         the kernel-specific AST validator on env.py and returns a
         `validation` block in the response. `challenge.toml` is applied on
         save, as `upload_env_file` describes; so are the write on a started
@@ -1894,7 +1948,7 @@ class MLArenaClient:
         """
         resp = self._request("PUT",
             self._url(
-                f"/creator_challenge/challenge/{challenge_id}/env/files"
+                f"/creator_challenge/challenge/{challenge_id}/env/files/content"
             ),
             headers=self._headers(json_body=True),
             json={"filename": filename, "content": content},
@@ -2017,10 +2071,15 @@ class MLArenaClient:
 
     def update_benchmark_file_content(self, challenge_id: int, filename: str,
                                       content: str) -> dict:
-        """Write a benchmark file by content (templated baseline agent)."""
+        """Write a benchmark file by content (templated baseline agent).
+
+        Mirrors `PUT /api/creator_challenge/challenge/{id}/benchmark/files/content`
+        (`{"filename", "content"}`); `upload_benchmark_file` is the
+        multipart upload of `PUT …/benchmark/files`.
+        """
         resp = self._request("PUT",
             self._url(
-                f"/creator_challenge/challenge/{challenge_id}/benchmark/files"
+                f"/creator_challenge/challenge/{challenge_id}/benchmark/files/content"
             ),
             headers=self._headers(json_body=True),
             json={"filename": filename, "content": content},
@@ -2112,8 +2171,9 @@ class MLArenaClient:
 
         `run` is the same dict `creator_runs()` lists
         (`RunResult`): `job_status` (`pending`, `running`, then `completed`,
-        `failed` or `cancelled`), `job_error_type` (why the platform lost
-        the run), `env_error_type` / `env_error_message` / `env_stdout_logs`, the timestamps, and
+        `failed` or `cancelled`), `job_error_type` (why the run was lost:
+        the platform's cause, or `resource_limit_exceeded`, the challenge's),
+        `env_error_type` / `env_error_message` / `env_stdout_logs`, the timestamps, and
         `submission_results` — the benchmark submission's row, its score
         under `score`. When the run completes cleanly the backend
         scores the benchmark submission (`active`, `score`), which is
@@ -2571,7 +2631,9 @@ class MLArenaClient:
 
         Mirrors `PUT /api/creator_challenge/challenge/{id}/agent-template`.
         The backend rejects this while the challenge is started, so stop it
-        first (`stop_challenge`) and re-start afterwards if needed.
+        first (`stop_challenge`) and re-start afterwards if needed, and on a
+        kind without an agent template (a file, chat or exercise challenge:
+        a file challenge's CSV layout follows its `y_test.csv`).
         """
         resp = self._request("PUT",
             self._url(
@@ -2586,17 +2648,20 @@ class MLArenaClient:
             raise _failed(MLArenaError, "update_agent_template", resp)
         return resp.json()
 
-    def csv_ground_truth(self, challenge_id: int) -> dict:
-        """The parsed CSV ground-truth metadata of a file challenge.
+    def submission_layout(self, challenge_id: int) -> dict:
+        """The submission layout of a file challenge, as its staff reads it.
 
-        Mirrors `GET /api/creator_challenge/challenge/{id}/csv-ground-truth`
-        (`agent_template.py`): the columns and separator the challenge's
-        `agent_template` declares, as the console shows them beside the
-        benchmark upload. Returns `{"ground_truth": {...}}`, or
-        `{"ground_truth": null}` when the template declares none.
+        Mirrors `GET /api/creator_challenge/challenge/{id}/submission-layout`
+        (`agent_template.py`): the challenge's stored submission layout,
+        read from its `y_test.csv` (`columns`, `separator`, `id_column`,
+        `target_column`, `id_values`), as the console shows it beside the
+        benchmark upload. Returns `{"submission_layout": {...}}`, or
+        `{"submission_layout": None}` when the challenge declares none
+        (another kind, no `y_test.csv` yet). A participant reads the same
+        layout, without the ids, as `challenge(cid)["submission_layout"]`.
         """
         return self._creator_get(
-            challenge_id, "/csv-ground-truth", "csv_ground_truth"
+            challenge_id, "/submission-layout", "submission_layout"
         )
 
     def scoring_form(self, challenge_id: int) -> dict:
@@ -2951,8 +3016,9 @@ class MLArenaClient:
         `challenge` is the challenge's reference, the shape every payload
         that names a challenge carries: `id`, `name`, `slug`, `status`,
         `end_date_ts`, `is_public`, `kernel_version`, `kind_label`,
-        `user_id`, `owner_username`, `role` (yours on it: `"owner"`,
-        `"assistant"` or None), `can_edit` (whether you may open its
+        `user_id`, `owner_username`, `course_id` (the course that hosts it,
+        as on `challenge()`; None for an open challenge), `role` (yours on
+        it: `"owner"`, `"assistant"` or None), `can_edit` (whether you may open its
         workspace: its owner, an assistant, or an admin), `can_copy`
         (whether you may copy it into a course of yours, as on
         `challenge()`: where it is False, `add_course_challenge(
@@ -3773,10 +3839,12 @@ class MLArenaClient:
         - Each run is a `RunResult`, the one run model every run list on the
           API serves: the job's own `job_status` (`pending` | `running` |
           `completed` | `failed` | `cancelled`), `job_started_at_ts`,
-          `job_completed_at_ts`, `job_error_type` (the platform's cause, set
+          `job_completed_at_ts`, `job_error_type` (why the run was lost, set
           on a `failed` run and on a `pending` retry for its last lost
-          attempt: `pod_failed` | `pod_deadline` | `worker_error` |
-          `worker_shutdown` | `wire_mismatch` | `spec_error` | `lost`) +
+          attempt: the platform's `pod_failed` | `pod_deadline` |
+          `worker_error` | `worker_shutdown` | `wire_mismatch` | `spec_error` |
+          `lost`, or the challenge's `resource_limit_exceeded`: its env out
+          of memory, or a container evicted for its disk; not retried) +
           `job_error_message` (served to the challenge's staff only),
           `credits` (what the run was charged, `{amount, seconds, kind,
           resource}`,
@@ -5845,11 +5913,14 @@ class MLArenaClient:
             ok=(200, 201), error_label="enroll_in_course",
         )
 
-    def list_courses(self, *, show_all: bool = False):
+    def list_courses(self, *, show_all: bool = False, enrolled: bool = False):
         """List courses (enrolled + currently-active by default).
 
         Mirrors `GET /api/academic_courses/`. With `show_all=True` returns every
-        course. Each row carries `is_enrolled` for the caller,
+        course. With `enrolled=True`, only the courses you are enrolled in,
+        whatever their end date, archived ones included (`archived_at_ts`
+        set): your own list, the console's My courses (`show_all` then
+        changes nothing). Each row carries `is_enrolled` for the caller,
         `enrollment_state`: `open`, or why the course takes no new enrollment
         (`archived`, `ended`: its end date is past), decided by the server
         with the rule `enroll_in_course` refuses by, `single_challenge_id`
@@ -5870,6 +5941,8 @@ class MLArenaClient:
         params: dict = {}
         if show_all:
             params["show_all"] = "true"
+        if enrolled:
+            params["enrolled"] = "true"
         return _to_dataframe(self._json_call(
             "GET", "/academic_courses/", params=params or None,
             error_label="list_courses",
@@ -5922,7 +5995,9 @@ class MLArenaClient:
 
         Mirrors `GET /api/academic_courses/{slug}`. Lesson bodies are omitted
         here (use `lesson(...)`). When authenticated, the response includes
-        `is_enrolled`, `can_manage`, and a `progress` summary; managers
+        `is_enrolled`, `can_manage`, `can_edit` (you may open the course's
+        workspace: its owner, an assistant or an admin; unlike `can_manage`
+        it stays True with `as_student=True`), and a `progress` summary; managers
         (teacher/TA/admin) additionally see unpublished draft lessons.
         `has_cover` says whether there is a cover image — fetch it with
         `course_cover(landing["id"])`. `enrollment_state` (`open` |
@@ -5999,7 +6074,12 @@ class MLArenaClient:
         description}`, `challenge` being the challenge's reference (see
         `challenge_overview`; its `can_copy` says whether you may copy the
         challenge into a course of yours, a 404 from the copy methods where
-        it is False). `as_student=True`: as on `course` (a lesson
+        it is False). A `leaderboard` directive's payload is `{challenge_id,
+        slug, metric, top, names_withheld, entries}`, each entry `{rank,
+        username, submission_name, score}`; a `submit` one's `{challenge_id,
+        slug, name, submission_filename}`; an `exercise` one's the
+        statement (`{challenge_id, key, kind, title, points, starter_code,
+        examples, choices}`). `as_student=True`: as on `course` (a lesson
         hidden from students is then a 404, and a block whose challenge the
         course's students do not see is left out, with its warning).
         """
@@ -6053,13 +6133,14 @@ class MLArenaClient:
         enrollment (or manage rights). `progress_state` is `not_started`,
         `in_progress` (a lesson opened, the course not done) or `done` (every
         published lesson completed) — the same value `list_courses()` serves
-        on the caller's enrolled row. Each challenge cell carries `value`,
+        on the caller's enrolled row. Each challenge cell carries `score`
+        (the best submission's), `number_of_runs`, `submission_name`,
         `pass_threshold`, `passed` (null when there is nothing to judge) and
         `metric`, the challenge's ranking MetricSpec (its `order` "desc":
-        `passed` means value >= bar, "asc": <=; its `label`, `format` and
-        `precision` say how to read `value`, the best submission's `score`).
-        `best_submission_id` is the submission behind `value` when the caller
-        may open it (their own, or a teammate's). `status` says where you
+        `passed` means score >= bar, "asc": <=; its `label`, `format` and
+        `precision` say how to read `score`). `submission_id` is the
+        submission behind `score` when the caller may open it (their own, or
+        a teammate's). `status` says where you
         stand on the challenge (`not_submitted` | `failed` | `scoring` |
         `scored`) and `team_name` names your team on it (else None).
         """
@@ -6764,8 +6845,8 @@ class MLArenaClient:
         next to `pass_threshold` (see `my_progress`). Each challenge meta
         carries `is_published`: False for a challenge of an entry hidden from
         students, which only the course's staff follow. A cell's
-        `best_submission_id` is served only when the caller may open that
-        submission (`submission()`): it is None, next to a `value`, on an
+        `submission_id` is served only when the caller may open that
+        submission (`submission()`): it is None, next to a `score`, on an
         entry hidden from students (unless the caller is an admin, staff of
         the challenge, or the submission is public) and for a team's line
         held by a teammate the caller does not teach.
@@ -8005,6 +8086,8 @@ _RENAMED_METHODS = {
     "agent_games": "submission_runs",
     # 4.6.0: the submission's page routes replaced the games route.
     "submission_games": "submission_runs",
+    # 4.29.0: the layout a file challenge's submission follows has one name.
+    "csv_ground_truth": "submission_layout",
 }
 
 # 4.23.0: linking an existing challenge into a course is gone (a challenge

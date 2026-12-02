@@ -128,7 +128,7 @@ def test_me_serves_when_the_terms_were_accepted():
     me = {
         "is_authenticated": True, "id": 2, "username": "alice",
         "email": "alice@example.com", "avatar_key": None, "is_admin": False,
-        "is_human_verified": True, "has_teacher_access": True, "can_create_course": True,
+        "is_human_verified": True, "is_staff": True, "can_create_course": True,
         "max_courses_limit": 10, "active_course_count": 1, "github_login": None,
         "terms_accepted_at_ts": None,
     }

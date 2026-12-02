@@ -1503,8 +1503,8 @@ _OLD_KEYWORD_CALLS = {
         lambda c, f: c.set_challenge_tags(4, ["rl"]),
     ),
     "update_competition": (
-        {"competition_id": 4, "name": "N", "description": "d", "is_public": True},
-        lambda c, f: c.update_challenge(4, name="N", description="d", is_public=True),
+        {"competition_id": 4, "name": "N", "description": "d", "is_award_points": True},
+        lambda c, f: c.update_challenge(4, name="N", description="d", is_award_points=True),
     ),
     "set_competition_image": (
         {"competition_id": 4, "image_path": _FILE},
@@ -1573,6 +1573,10 @@ _OLD_KEYWORD_CALLS = {
     "submission_games": (
         {"submission_id": 11},
         lambda c, f: c.submission_runs(11),
+    ),
+    "csv_ground_truth": (
+        {"challenge_id": 4},
+        lambda c, f: c.submission_layout(4),
     ),
     # These three took the challenge id first; `submission()` takes the
     # submission alone.
