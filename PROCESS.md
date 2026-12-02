@@ -15,7 +15,7 @@
 
 The rule is [`../CLAUDE.md`](../CLAUDE.md) "Frontend ↔ SDK parity rule": a route change updates `mlarena/client.py` and `frontend/src/services/*` in the same change, auth is the only divergence, and SDK ergonomics are client-side compositions of public routes. What is specific to this repository:
 
-- **No admin operation**: neither the `AdminUser` routes nor the admin inputs of public routes. The latter live in the platform repository's admin client (`mlarena-admin/`, never published), a subclass of `MLArenaClient` that reuses its private helpers `_put_settings`, `_json_call`, `_resolve_tag_names` and `_request`: renaming one of them breaks it.
+- **No admin operation**: neither the `AdminUser` routes nor the admin inputs of public routes. The latter live in the platform repository's admin client (`mlarena-admin/`, never published), a subclass of `MLArenaClient` that reuses its private helpers `_put_settings`, `_course_body`, `_json_call`, `_resolve_tag_names` and `_request`: renaming one of them breaks it.
 - The method table below is how parity is checked; the backend's per-prefix view is [`../backend/PROCESS.md`](../backend/PROCESS.md) "Route families".
 
 ## Versioning

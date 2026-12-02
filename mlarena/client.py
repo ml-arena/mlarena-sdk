@@ -5790,8 +5790,7 @@ class MLArenaClient:
                       slug: str | None = None,
                       description: str | None = None,
                       visibility: str | None = None,
-                      ask_student_identity: bool | None = None,
-                      teacher_user_id: int | None = None) -> dict:
+                      ask_student_identity: bool | None = None) -> dict:
         """Create a course; you own it (any signed-in user).
 
         Mirrors `POST /api/academic_courses/` (`academic_courses/courses.py`).
@@ -5829,34 +5828,27 @@ class MLArenaClient:
             ask_student_identity: whether enrolling asks for the student
                          number and email; False (the default) unless you
                          turn it on, here or with `update_course`.
-            teacher_user_id: an admin may name the owning teacher; otherwise the
-                         caller owns the course.
 
         The course starts empty: build a challenge in it with
         `add_course_challenge`, or copy one; `create_challenge_for_class`
         makes a course and its challenge in one call.
         """
-        body: dict = {"name": name}
-        if start_date is not None:
-            body["start_date"] = start_date
-        if end_date is not None:
-            body["end_date"] = end_date
-        if code is not None:
-            body["code"] = code
-        if slug is not None:
-            body["slug"] = slug
-        if description is not None:
-            body["description"] = description
-        if visibility is not None:
-            body["visibility"] = visibility
-        if ask_student_identity is not None:
-            body["ask_student_identity"] = ask_student_identity
-        if teacher_user_id is not None:
-            body["teacher_user_id"] = teacher_user_id
+        body = self._course_body(
+            name, code, start_date, end_date, slug=slug, description=description,
+            visibility=visibility, ask_student_identity=ask_student_identity)
         return self._json_call(
             "POST", "/academic_courses/", json_body=body,
             ok=(200, 201), error_label="create_course",
         )
+
+    @staticmethod
+    def _course_body(name: str, code: str | None, start_date: str | None,
+                     end_date: str | None, **optional) -> dict:
+        """The body of `POST /api/academic_courses/`, each field only when
+        passed: `create_course`'s, and the admin client's
+        (`mlarena_admin.AdminClient.create_course`, which adds the owner)."""
+        fields = {"start_date": start_date, "end_date": end_date, "code": code, **optional}
+        return {"name": name, **{k: v for k, v in fields.items() if v is not None}}
 
     def enrollment_info(self, join_code: str) -> dict:
         """Preview a course from its join link (without enrolling).

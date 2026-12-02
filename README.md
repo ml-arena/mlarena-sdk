@@ -63,7 +63,14 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
 ## 4.29.0 — one name per field, publishing is an admin's
 
 Breaking for scripts that read course progress or publish a challenge, or
-that read `me()["has_teacher_access"]`.
+that read `me()["has_teacher_access"]` or a challenge's owner id.
+
+- **One owner key: `owner_user_id`.** A challenge (`challenge()`, every
+  challenge reference) names its owner `owner_user_id`, not `user_id`, as a
+  course and a module do. No alias: the old name is gone.
+- **`create_course` no longer takes `teacher_user_id`.** Naming another
+  owner is an admin's, and the published SDK holds no admin input; you own
+  the courses you create.
 
 - **`me()["is_staff"]` replaces `has_teacher_access`.** True when you own or
   assist an active course or challenge (archived ones give nothing); the admin
