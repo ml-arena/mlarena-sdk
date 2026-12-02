@@ -82,7 +82,7 @@ class EnrollmentRequiredError(PermissionDeniedError):
     submission, an upload, a deploy, a team, a chat message or an exercise
     Check is refused to anyone else, even on a public course whose page they
     read. `course_id` is the course to enroll in (`enroll_in_course` with its
-    join code, `course(slug)["join_code"]` on a public course that takes
+    join code, `course(slug)["open_join_code"]` on a public course that takes
     enrollment); the message is the server's. A subclass of
     `PermissionDeniedError`, what the same 403 raised before 4.23.0.
     """

@@ -87,6 +87,12 @@ that read `me()["has_teacher_access"]` or a challenge's owner id.
   whatever their end date, archived ones included.
 - `course(slug)["can_edit"]`: you may open the course's workspace; unlike
   `can_manage` it stays True with `as_student=True`.
+- **`open_join_code` replaces `join_code`** on `course(slug)` and on
+  `challenge(cid)["course"]`: the code anyone may enroll with, None for a
+  private course and for one that takes no enrollment (ended, archived). A
+  challenge's course no longer serves the code of an ended course. The
+  course listings and your own courses (`list_courses`, `workspace()`,
+  `create_course`) keep `join_code`, the code you hand out. No alias.
 
 - **A progress cell names its fields as the leaderboard row does.** In
   `my_progress()["challenges"]` and `course_progress()["students"][i]["challenges"]`,
@@ -115,6 +121,14 @@ that read `me()["has_teacher_access"]` or a challenge's owner id.
   (`upload_env_file`, `update_env_file_content`) names the layout
   `submission_layout` too (it said `csv_ground_truth`). The old method is a
   deprecated alias of the new one; the old route answers 410.
+- New: **LMS links** (LTI 1.3). A course's activities in an LMS such as
+  Moodle, bound to the course or to one of its challenges, and the grades
+  sent back: `course_lti_links(course_id)` (`GET
+  /api/teacher/course/{id}/lti-links`, Settings › LMS links: per link its
+  platform, the platform course, the challenge, the learners who launched
+  it, the grade counts and the latest failures) and
+  `retry_lti_grades(course_id, link_key)` (the link's failed grades sent
+  again, `{"retried": n}`). An `author` key, on a course you own or assist.
 
 ## 4.28.1 — what a challenge on hold refuses, in the docs
 
@@ -2618,6 +2632,7 @@ print(student.my_progress(landing["id"]))                # content % + next less
 - `client.preview_lesson(lesson_id, body_md=None)` — validates `mlarena:` directives as you (fails loud on unknown, and on a challenge you may not see as on one that does not exist); `warnings` names the courses whose students would not see a block's challenge.
 - `client.push_course(path, slug=None, subpath=None, dry_run=False, prune=False)`, `client.import_course_from_github(slug, repository, ref=None, path=None, dry_run=False, prune=False)`, `client.export_course_to_dir(slug, path, overwrite=False)` — a course as a directory (above).
 - `client.course_github(course_id)`, `set_course_repository(course_id, repository, branch="main", path="")`, `switch_course_edited_in(course_id, to)`, `create_course_key(course_id, label, expires_in_days=365)`, `revoke_course_key(course_id, key_id)`, `course_repository_runs(course_id, before_id=None)` — Settings › GitHub: where the course is edited, its repository, keys and runs. `course_key_whoami()` — with a course key: its course.
+- `client.course_lti_links(course_id)`, `retry_lti_grades(course_id, link_key)` — Settings › LMS links: the course's activities in an LMS (LTI 1.3), bound to the course or one of its challenges, with the grades sent back (`grade_counts` by `waiting` | `pending` | `sent` | `failed`, the latest 20 `failures` and their `last_error`); a retry sends the link's failed grades again. A course link grades every exercise set and every challenge with a pass bar of the course, a challenge link its challenge (an exercise set: `solved_pct`; a challenge: 100 when it passes the bar, else 0), and only learners who opened the activity from the LMS. The platform itself is registered by an admin.
 - `client.add_course_challenge(course_id, name=None, *, kernel_version=None, copy_from_challenge_id=None, module_id=None, pass_threshold=…)` — the console's Add › Challenge: builds a challenge in the course (`name` + `kernel_version`; `"exercise_v1"` for an exercise set) or copies one (`copy_from_challenge_id`: a challenge of an example course, or one you are staff of), owned by the course's owner, a draft, at the end of `module_id` or in a new module titled with its name. `pass_threshold` left out: 70 for an exercise set, no bar otherwise; `None`: no bar. Every member of the course's staff builds every kind (`file_v1`, `flex_v1`, `chat_v1`, `exercise_v1`); a build and a copy both need the terms of use accepted (`accept_terms`; `PermissionDeniedError` with `err.body["reason"] == "terms_required"` otherwise), and a copy needs the source's `can_copy` (404 otherwise). Every copy starts with the same data and the same scoring files as its source: change the seed or the data before you start a challenge.
 - Helpers (compositions, no endpoint): `client.create_challenge_for_class(name, kernel_version=None, *, copy_from_challenge_id=None, end_date=None, pass_threshold=…)` — the New dialog's "Challenge for my class": a private course named after the challenge, then the challenge in it; returns `{course, challenge}`. The terms of use are checked first (`me()["terms_accepted_at_ts"]`): an account that has not accepted them is refused before the course is created, with the challenge route's own error (`err.body["reason"] == "terms_required"`); a challenge refused for another cause leaves the empty course, and the error names it. `client.use_example_challenge(challenge_id, course_id=None, *, name=None, module_id=None)` — "Use in my course": a copy of an example's challenge (any challenge whose `can_copy` is true) in a course of yours, or in a new one (the terms checked first, as above). `client.start_from_example_course(course, name=None)` — "Start from this course": your private copy of an example course (id or slug); one route, which copies everything or, without the terms, nothing.
 - `client.copy_module_into_course(course_id, module_id)` — the console's "Copy a module from another course": a module of a course you are staff of, with its lessons, assets and challenges (as draft copies; a module that holds a challenge needs the terms of use accepted, 403 `terms_required` otherwise and nothing is copied); `client.list_copyable_modules(course_id)` lists the modules of your other courses.

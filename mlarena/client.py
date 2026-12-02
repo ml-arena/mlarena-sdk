@@ -740,10 +740,12 @@ class MLArenaClient:
         course's bar on its score, None = no bar), all None for an
         open challenge; `course` is the course a course challenge belongs to
         (`{id, slug, name, visibility, single_challenge_id,
-        example_listed_at_ts, enrollment_state, is_enrolled, join_code}`,
+        example_listed_at_ts, enrollment_state, is_enrolled, open_join_code}`,
         None for an open challenge): what a reader who is not enrolled needs to
-        enroll (`enroll_in_course(join_code)`) while `enrollment_state` is
-        `open` (`open` | `archived` | `ended`). `single_challenge_id` is
+        enroll (`enroll_in_course(open_join_code)`). `open_join_code` is set
+        only when anyone may enroll: a public course whose `enrollment_state`
+        is `open` (`open` | `archived` | `ended`); None for a private course,
+        whose teacher sends the join link. `single_challenge_id` is
         this challenge's id when it is the course's only content (the course
         is then shown as the challenge), else None; `example_listed_at_ts`
         is when the course was listed as an example (None = not an example).
@@ -5994,9 +5996,9 @@ class MLArenaClient:
         `has_cover` says whether there is a cover image — fetch it with
         `course_cover(landing["id"])`. `enrollment_state` (`open` |
         `archived` | `ended`) says whether the course takes a new enrollment;
-        `join_code` is its enrollment token for its members and, on a public
-        course that takes enrollment, for anyone (None otherwise): what
-        `enroll_in_course` takes. `single_challenge_id` is set when the
+        `open_join_code` is its enrollment token when anyone may enroll (a
+        public course that takes enrollment; None otherwise, members of a
+        private course included): what `enroll_in_course` takes. `single_challenge_id` is set when the
         course is shown as its one challenge; `example_listed_at_ts` when it
         is an example course. Who runs it: `owner_username` /
         `owner_avatar_key` (its teacher) and `organization` (`{id, slug, name, has_logo}`
@@ -7673,6 +7675,44 @@ class MLArenaClient:
         return self._json_call(
             "GET", f"/teacher/course/{course_id}/github/runs", params=params,
             error_label="course_repository_runs",
+        )
+
+    # ---- LMS links: activities of an LTI platform and their grades ---------
+
+    def course_lti_links(self, course_id: int) -> list:
+        """The activities of LMS platforms (Moodle, …, through LTI 1.3) bound
+        to a course or to one of its challenges, and the grades sent back —
+        Settings › LMS links (author scope; the course's owner, an assistant
+        or an admin).
+
+        Mirrors `GET /api/teacher/course/{id}/lti-links` →
+        `[CourseLtiLinkOut]`, newest first: `link_key`, `platform`
+        (`{id, name}`), `platform_context_title` (the platform course's
+        title), `course_id`, `challenge` (the linked challenge's reference, or
+        None when the activity links the whole course), `is_bound` (launched
+        at least once), `learner_count` (the learners who launched it: only
+        they get grades), `grade_counts` (`{waiting, pending, sent, failed}`)
+        and `failures` (the latest 20 failed grades, newest first:
+        `{challenge, username, last_error, last_error_at_ts}`). A course
+        link grades every challenge of the course with a pass bar and every
+        exercise set; a challenge link its challenge.
+        """
+        return self._json_call(
+            "GET", f"/teacher/course/{course_id}/lti-links",
+            error_label="course_lti_links",
+        )
+
+    def retry_lti_grades(self, course_id: int, link_key: str) -> dict:
+        """Send a link's failed grades again (after fixing their cause on the
+        platform, e.g. a grade column re-created).
+
+        Mirrors `POST /api/teacher/course/{id}/lti-links/{link_key}/grades/retry`
+        → `{"retried": n}`: the failed grades of the link are pending again and
+        go out within a minute.
+        """
+        return self._json_call(
+            "POST", f"/teacher/course/{course_id}/lti-links/{quote(link_key, safe='')}/grades/retry",
+            error_label="retry_lti_grades",
         )
 
     def course_key_whoami(self) -> dict:
