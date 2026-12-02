@@ -7693,7 +7693,9 @@ class MLArenaClient:
         at least once), `learner_count` (the learners who launched it: only
         they get grades), `grade_counts` (`{waiting, pending, sent, failed}`)
         and `failures` (the latest 20 failed grades, newest first:
-        `{challenge, username, last_error, last_error_at_ts}`). A course
+        `{challenge, username, error_type, error_message, last_error,
+        last_error_at_ts}`: `error_type` names the cause, `error_message` is
+        the sentence to act on, `last_error` the platform's answer). A course
         link grades every challenge of the course with a pass bar and every
         exercise set; a challenge link its challenge.
         """
