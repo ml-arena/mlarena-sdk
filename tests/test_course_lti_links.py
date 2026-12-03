@@ -1,5 +1,6 @@
 """Offline tests for Settings › LMS links (docs/lti.md §7 in the platform
-repository): `course_lti_links` and `retry_lti_grades`, one route each.
+repository): `course_lti_links`, `retry_lti_grades` and `delete_lti_link`,
+one route each.
 
 Same harness as the other suites: `MLArenaClient._request` is replaced by a
 recorder.
@@ -12,15 +13,15 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import mlarena
-from mlarena.exceptions import NotFoundError
+from mlarena.exceptions import MLArenaError, NotFoundError
 
 API_KEY = "mlk_author_abcd1234_deadbeef0000"
 BASE = "https://example.com"
 
 LINKS = [{
     "link_key": "k3y", "platform": {"id": 1, "name": "SCAI Moodle"},
-    "platform_context_title": "ML 101", "course_id": 18, "challenge": None,
-    "is_bound": True, "learner_count": 24,
+    "platform_context_title": "ML 101", "resource_link_title": "Week 1", "course_id": 18,
+    "challenge": None, "is_bound": True, "is_graded": False, "learner_count": 24,
     "grade_counts": {"waiting": 3, "pending": 0, "sent": 40, "failed": 1},
     "failures": [{"challenge": {"id": 40, "name": "House prices"}, "username": "ann",
                   "last_error": "Score: HTTP 404 from the platform",
@@ -71,3 +72,16 @@ def test_a_link_of_another_course_is_not_found():
     client, _ = make_client(404, {"error": "No such LMS link in this course"})
     with pytest.raises(NotFoundError):
         client.retry_lti_grades(18, "other")
+
+
+def test_delete_lti_link_deletes_the_link():
+    client, calls = make_client(200, {"message": "LMS link removed"})
+    assert client.delete_lti_link(18, "k3y") == {"message": "LMS link removed"}
+    assert calls[-1][:2] == ("DELETE", "/teacher/course/18/lti-links/k3y")
+
+
+def test_an_opened_link_is_not_deleted():
+    client, _ = make_client(409, {"error": "This activity has been opened on its platform"})
+    with pytest.raises(MLArenaError) as raised:
+        client.delete_lti_link(18, "k3y")
+    assert "opened on its platform" in str(raised.value)

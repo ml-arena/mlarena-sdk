@@ -9,14 +9,14 @@
 - Reads the backend's names as served (snake_case `LeaderboardRow`, `RunResult`, the submission status block); keeps no status set or key map of its own.
 - Deprecated Python names from before the challenge/submission rename still resolve (published client).
 
-**Links**: [`../ARCHITECTURE.md`](../ARCHITECTURE.md) · [`../backend/PROCESS.md`](../backend/PROCESS.md) (route groups, schemas) · [`../frontend/PROCESS.md`](../frontend/PROCESS.md) (peer consumer) · [`../CLAUDE.md`](../CLAUDE.md) (parity rule) · parity gaps: "Parity gaps" below
+**Links**: [`../../ARCHITECTURE.md`](../../ARCHITECTURE.md) · [`../../backend/PROCESS.md`](../../backend/PROCESS.md) (route groups, schemas) · [`../../frontend/PROCESS.md`](../../frontend/PROCESS.md) (peer consumer) · [`../../CLAUDE.md`](../../CLAUDE.md) (parity rule) · parity gaps: "Parity gaps" below
 
 ## Parity rule
 
-The rule is [`../CLAUDE.md`](../CLAUDE.md) "Frontend ↔ SDK parity rule": a route change updates `mlarena/client.py` and `frontend/src/services/*` in the same change, auth is the only divergence, and SDK ergonomics are client-side compositions of public routes. What is specific to this repository:
+The rule is [`../../CLAUDE.md`](../../CLAUDE.md) "Frontend ↔ SDK parity rule": a route change updates `mlarena/client.py` and `frontend/src/services/*` in the same change, auth is the only divergence, and SDK ergonomics are client-side compositions of public routes. What is specific to this repository:
 
 - **No admin operation**: neither the `AdminUser` routes nor the admin inputs of public routes. The latter live in the platform repository's admin client (`mlarena-admin/`, never published), a subclass of `MLArenaClient` that reuses its private helpers `_put_settings`, `_course_body`, `_json_call`, `_resolve_tag_names` and `_request`: renaming one of them breaks it.
-- The method table below is how parity is checked; the backend's per-prefix view is [`../backend/PROCESS.md`](../backend/PROCESS.md) "Route families".
+- The method table below is how parity is checked; the backend's per-prefix view is [`../../backend/PROCESS.md`](../../backend/PROCESS.md) "Route families".
 
 ## Versioning
 
@@ -80,15 +80,15 @@ SDK-only (no console screen; the auth axis and the author's tooling):
 
 ## Contracts
 
-Payloads are returned as served (dicts under the backend's names; the shapes are the backend's Pydantic models, [`../backend/PROCESS.md`](../backend/PROCESS.md)). The SDK keeps no status set or key map of its own and parses only what a composition needs.
+Payloads are returned as served (dicts under the backend's names; the shapes are the backend's Pydantic models, [`../../backend/PROCESS.md`](../../backend/PROCESS.md)). The SDK keeps no status set or key map of its own and parses only what a composition needs.
 
 ### Requests and responses
 
 - **Payload keys are the backend's exactly** (request schemas are `extra="forbid"`). A method sends only the keywords passed; where `None` must reach the server as null (`update_settings(window_days=None)`, `update_course(end_date=None)`, `add_course_challenge(pass_threshold=None)`) an `_UNSET` sentinel tells "not passed" from "clear it".
 - **Removed keywords raise `TypeError`** naming their replacement, never an alias: `engine_id`, and the six pre-4.0.0 score keywords (`metric`, `metric2`, `is_elo_score`, `metric_order`, `frontend_precision`, `metrics_schema` → `metrics`, `_refuses_removed_score_kwargs`).
-- **Config** ([`../modelmanager/PROCESS.md`](../modelmanager/PROCESS.md) "Challenge config"): one flat document; each key is the column name = the `update_settings` keyword = the `challenge.toml` key (`config_fields()`). Two editors, `update_settings` and `challenge.toml` (applied all or nothing on an env-file write or a bundle push, errors naming lines); a file-owned key is a 400 from `update_settings`. The GPU keys, the env runtime image and the data feed keys are admin-only and not in the SDK.
-- **Runtime and agent runtimes** ([`../modelmanager/PROCESS.md`](../modelmanager/PROCESS.md) "Machines and queues", "Challenges"): `update_settings` carries `machine_id`, the nine sizing keys and `number_of_agents`; a code challenge offers `agent_runtime_ids` with a `default_agent_runtime_id`. `submit(..., runtime="sklearn")` resolves a runtime's `name` client-side over `challenge()["runtime_options"]` (`resolve_runtime`; no route takes a name).
-- **Score model** ([`../modelmanager/PROCESS.md`](../modelmanager/PROCESS.md) "Score model"): a challenge declares `metrics: [MetricSpec]` (+ `window_days`); `update_settings(metrics=…)` sends the whole list; the server validates, the SDK only formats (`format_metric`).
+- **Config** ([`../../modelmanager/PROCESS.md`](../../modelmanager/PROCESS.md) "Challenge config"): one flat document; each key is the column name = the `update_settings` keyword = the `challenge.toml` key (`config_fields()`). Two editors, `update_settings` and `challenge.toml` (applied all or nothing on an env-file write or a bundle push, errors naming lines); a file-owned key is a 400 from `update_settings`. The GPU keys, the env runtime image and the data feed keys are admin-only and not in the SDK.
+- **Runtime and agent runtimes** ([`../../modelmanager/PROCESS.md`](../../modelmanager/PROCESS.md) "Machines and queues", "Challenges"): `update_settings` carries `machine_id`, the nine sizing keys and `number_of_agents`; a code challenge offers `agent_runtime_ids` with a `default_agent_runtime_id`. `submit(..., runtime="sklearn")` resolves a runtime's `name` client-side over `challenge()["runtime_options"]` (`resolve_runtime`; no route takes a name).
+- **Score model** ([`../../modelmanager/PROCESS.md`](../../modelmanager/PROCESS.md) "Score model"): a challenge declares `metrics: [MetricSpec]` (+ `window_days`); `update_settings(metrics=…)` sends the whole list; the server validates, the SDK only formats (`format_metric`).
 
 ### Errors
 
@@ -119,11 +119,11 @@ Payloads are returned as served (dicts under the backend's names; the shapes are
 
 ### Courses
 
-- **A challenge belongs to one course** ([`../backend/PROCESS.md`](../backend/PROCESS.md) "Authoring (`/api/teacher`)"). `add_course_challenge(course_id, name=None, *, kernel_version=None, copy_from_challenge_id=None, module_id=None, pass_threshold=_UNSET)` sends exactly one of `kernel_version` / `copy_from_challenge_id` (`TypeError` otherwise, and on an int in place of `name`). `update_course_challenge(module_id, challenge_id, /, **fields)` takes `pass_threshold` and `module_id` as body keys; the positional `module_id` is the path. An open challenge is not created through the SDK.
+- **A challenge belongs to one course** ([`../../backend/PROCESS.md`](../../backend/PROCESS.md) "Authoring (`/api/teacher`)"). `add_course_challenge(course_id, name=None, *, kernel_version=None, copy_from_challenge_id=None, module_id=None, pass_threshold=_UNSET)` sends exactly one of `kernel_version` / `copy_from_challenge_id` (`TypeError` otherwise, and on an int in place of `name`). `update_course_challenge(module_id, challenge_id, /, **fields)` takes `pass_threshold` and `module_id` as body keys; the positional `module_id` is the path. An open challenge is not created through the SDK.
 - **One kind of author.** No account flag opens authoring: every staff member of a challenge writes its code and files. `can_copy` on a challenge reference is the copy routes' rule. An account is bounded by `max_courses_limit` and, at Start, the `started_challenges_cap` / `started_sets_cap` blockers; admins are exempt.
-- **Terms** ([`../backend/PROCESS.md`](../backend/PROCESS.md) "Auth", Terms of use). `accept_terms()` takes an `author` key (a `user` key or an `mlo_` token is a 403); `me()["terms_accepted_at_ts"]` reads it back. Until then the creating routes answer 403 `reason: "terms_required"`; `_handle_response` raises it as `PermissionDeniedError` with a message that adds the terms page and `client.accept_terms()` (under a CI credential: that the account's holder accepts). The SDK never accepts by itself. `create_challenge_for_class` and `use_example_challenge` into a new course read `me()` first (`_refuse_without_terms`) and raise the same error before creating the course; the one-route copies raise the route's refusal as it is. No CLI command creates a challenge.
-- **Course as a folder** (the manifest is the server's: [`../backend/PROCESS.md`](../backend/PROCESS.md) "Course bundle"; the client parses none of it). `export_course_to_dir(slug, path, *, overwrite=False)` unpacks `GET /api/academic_courses/{slug}/bundle` with `extract_bundle` and returns the parsed `course.yaml`. The target must be missing or empty (checked before the request); `overwrite=True` writes the course's files over a folder's and keeps the rest, so a checkout keeps its `.git`.
-- **Course on GitHub** ([`../backend/PROCESS.md`](../backend/PROCESS.md) "Course on GitHub"). `course_github()` is `CourseGithubOut` as served; `create_course_key` returns the token once. A write of a course in `github` mode is a 409 raised as `CourseEditedOnGithubError`. With a course key, `push_course` without `slug=` asks `course_key_whoami()` for its course, and inside GitHub Actions sends `ci_context_headers()` (`X-MLArena-CI-Repository`, `-Commit`, `-Ref`, `-Run-Url`, `-Actor`), recorded on the run row.
+- **Terms** ([`../../backend/PROCESS.md`](../../backend/PROCESS.md) "Auth", Terms of use). `accept_terms()` takes an `author` key (a `user` key or an `mlo_` token is a 403); `me()["terms_accepted_at_ts"]` reads it back. Until then the creating routes answer 403 `reason: "terms_required"`; `_handle_response` raises it as `PermissionDeniedError` with a message that adds the terms page and `client.accept_terms()` (under a CI credential: that the account's holder accepts). The SDK never accepts by itself. `create_challenge_for_class` and `use_example_challenge` into a new course read `me()` first (`_refuse_without_terms`) and raise the same error before creating the course; the one-route copies raise the route's refusal as it is. No CLI command creates a challenge.
+- **Course as a folder** (the manifest is the server's: [`../../backend/PROCESS.md`](../../backend/PROCESS.md) "Course bundle"; the client parses none of it). `export_course_to_dir(slug, path, *, overwrite=False)` unpacks `GET /api/academic_courses/{slug}/bundle` with `extract_bundle` and returns the parsed `course.yaml`. The target must be missing or empty (checked before the request); `overwrite=True` writes the course's files over a folder's and keeps the rest, so a checkout keeps its `.git`.
+- **Course on GitHub** ([`../../backend/PROCESS.md`](../../backend/PROCESS.md) "Course on GitHub"). `course_github()` is `CourseGithubOut` as served; `create_course_key` returns the token once. A write of a course in `github` mode is a 409 raised as `CourseEditedOnGithubError`. With a course key, `push_course` without `slug=` asks `course_key_whoami()` for its course, and inside GitHub Actions sends `ci_context_headers()` (`X-MLArena-CI-Repository`, `-Commit`, `-Ref`, `-Run-Url`, `-Actor`), recorded on the run row.
 - **Payload names.** A course carries `has_cover`, never a stored path (the catalog is public, and an NFS path would publish the share's layout); the client builds the cover URL from the id (`course_cover`). A module object is keyed `id`, a course's module row `module_id`, a module's challenge row `challenge_id`. A lesson links a module asset by its path, resolved against `lesson()["asset_base_url"]`.
 
 ### Credentials
@@ -159,7 +159,7 @@ Payloads are returned as served (dicts under the backend's names; the shapes are
 
 ## Auth scopes
 
-Enforced by the backend ([`../backend/PROCESS.md`](../backend/PROCESS.md) "Auth"; `backend/app/core/auth.py`); the scope set is `API_KEY_SCOPES` in `modelmanager/modelmanager/api_keys.py`, and a stored `creator` / `teacher` key reads as `author` (`canonical_scope`).
+Enforced by the backend ([`../../backend/PROCESS.md`](../../backend/PROCESS.md) "Auth"; `backend/app/core/auth.py`); the scope set is `API_KEY_SCOPES` in `modelmanager/modelmanager/api_keys.py`, and a stored `creator` / `teacher` key reads as `author` (`canonical_scope`).
 
 - `user`: own submissions, chat as a participant, enroll, course reading, own lesson progress, own credits, `create_course`. A `user` route takes a key of any scope.
 - `author`: `/api/teacher/*`, `/api/creator_challenge/*`, the chat and exercise staff routes, `workspace()`, `staffed()`, a course's or a challenge's `credit_usage`, `accept_terms()`, on what the user is staff of; an open challenge's creation and publishing need an admin besides.
@@ -174,7 +174,7 @@ python -c "import mlarena; c = mlarena.connect('mlk_…', base_url='http://local
 MLARENA_API_KEY=mlk_… MLARENA_BASE_URL=http://localhost:4999 mlarena whoami   # or: python -m mlarena.cli whoami
 ```
 
-The local backend is `http://localhost:4999` (`kubectl port-forward svc/backend 4999:4999`); seeded deterministic keys are in `tests-dummy/.dummy-keys.json` ([`../tests-dummy/README.md`](../tests-dummy/README.md)). Locally the OIDC audience is the console's URL, not the API's: `MLARENA_OIDC_AUDIENCE=http://localhost:3000` (the backend's `PUBLIC_BASE_URL`). `mlarena-sdk/` is its own repository, gitignored by the platform's.
+The local backend is `http://localhost:4999` (`kubectl port-forward svc/backend 4999:4999`); seeded deterministic keys are in `tests-dummy/.dummy-keys.json` ([`../../tests-dummy/README.md`](../../tests-dummy/README.md)). Locally the OIDC audience is the console's URL, not the API's: `MLARENA_OIDC_AUDIENCE=http://localhost:3000` (the backend's `PUBLIC_BASE_URL`). `mlarena-sdk/` is its own repository, gitignored by the platform's.
 
 ## Tests
 
@@ -183,4 +183,4 @@ cd mlarena-sdk && uv run pytest -q tests     # offline unit tests (pytest, reque
 ```
 
 - One file per area under `tests/` (submissions and aliases, chat, exercises, course content, challenge authoring, course authoring, course challenges, terms, teams, the CLI and credentials, course GitHub, metrics, local eval and render); `test_local_render.py` skips without Pillow / imageio-ffmpeg. No test reaches a server.
-- The SDK against a live backend is the platform's integration gate (`make test-integration-local`, [`../tests-dummy/README.md`](../tests-dummy/README.md)).
+- The SDK against a live backend is the platform's integration gate (`make test-integration-local`, [`../../tests-dummy/README.md`](../../tests-dummy/README.md)).

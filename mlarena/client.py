@@ -7829,9 +7829,13 @@ class MLArenaClient:
         and `failures` (the latest 20 failed grades, newest first:
         `{challenge, username, error_type, error_message, last_error,
         last_error_at_ts}`: `error_type` names the cause, `error_message` is
-        the sentence to act on, `last_error` the platform's answer). A course
-        link grades every challenge of the course with a pass bar and every
-        exercise set; a challenge link its challenge.
+        the sentence to act on, `last_error` the platform's answer),
+        `resource_link_title` (the activity's title on the platform, None
+        until a launch carries one) and `is_graded` (the link sends grades).
+        A course link opens the course and sends no grade; a challenge link
+        sends its challenge's grade when the challenge is graded (an exercise
+        set, or a challenge with a pass bar): one graded challenge is one
+        activity and one grade column.
         """
         return self._json_call(
             "GET", f"/teacher/course/{course_id}/lti-links",
@@ -7849,6 +7853,19 @@ class MLArenaClient:
         return self._json_call(
             "POST", f"/teacher/course/{course_id}/lti-links/{quote(link_key, safe='')}/grades/retry",
             error_label="retry_lti_grades",
+        )
+
+    def delete_lti_link(self, course_id: int, link_key: str) -> dict:
+        """Remove an LMS link never opened (`is_bound` False): a *Select
+        content* whose activity was not saved, or never launched.
+
+        Mirrors `DELETE /api/teacher/course/{id}/lti-links/{link_key}` →
+        `{"message": ...}`. A link opened on its platform is refused (409):
+        remove the activity there, in the platform course.
+        """
+        return self._json_call(
+            "DELETE", f"/teacher/course/{course_id}/lti-links/{quote(link_key, safe='')}",
+            error_label="delete_lti_link",
         )
 
     def course_key_whoami(self) -> dict:
