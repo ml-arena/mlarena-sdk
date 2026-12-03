@@ -811,7 +811,7 @@ class MLArenaClient:
         `end_date_ts`, else its course's `end_date` at 23:59:59 UTC, else
         None (None on an open challenge). `my_progress` is your own progress
         cell on it, the one `my_progress(course_id)` lists (`status`,
-        `score`, `passed`, `due_at_ts`, …); None when you are not enrolled
+        `score`, `passed`, `due_at_ts`, `todo`, …); None when you are not enrolled
         in its course, on an open challenge, on a challenge the course does
         not show its students, and without a credential.
         """
@@ -939,7 +939,15 @@ class MLArenaClient:
         the course's order), `hidden_challenge_ids`, and
         `enrolled_without_submission`: enrolled users who handed in nothing
         on the challenges students see, served while the course is not
-        archived and ends within 7 days, else None.
+        archived and ends within 7 days, else None. `students_behind_count`:
+        enrolled users with at least one challenge students see (not a
+        draft; a stopped or ended one counts) still `not_submitted` on their
+        row (`course_progress()`'s `missing_count` > 0), 0 when nobody is
+        behind. `next_due_at_ts` and
+        `next_due_challenge_name`: the earliest due date after now among the
+        course's started challenges students see (each due at its
+        `end_date_ts`, else the course's `end_date` at 23:59:59 UTC) and that
+        challenge's name; both None when nothing is due ahead.
 
         `attention`: what needs you, about the rows you have a relation to;
         each item has a `kind`. Listed first, the credits: `credits_used`
@@ -1049,7 +1057,13 @@ class MLArenaClient:
         `has_owner_rights` (whether you may do what only its owner may, the
         assistant roster: the owner and an admin), `owner_username`, whose
         challenge it is, and `kind_label`, the kind's name as every challenge
-        reference carries it. `on_hold` is True while the challenge is paused
+        reference carries it. On a course challenge, `module_title` and
+        `module_is_published` describe its module (students see the challenge
+        only while that module is published; both None for a challenge in no
+        module) and `due_at_ts` is by when students must hand it in (its
+        `end_date_ts`, else the course's `end_date` at 23:59:59 UTC, else
+        None); all three are None on an open challenge. `on_hold` is True
+        while the challenge is paused
         because its owner's credits for its machine are used up (its queued
         runs wait, its chat or exercise pod is stopped, Start and test runs
         are refused); `on_hold_message` says so for you (the owner, or
@@ -3771,7 +3785,11 @@ class MLArenaClient:
           `failure_owner` says who a `failed` attempt's verdict blames:
           `participant` (your code or file), `challenge` (the challenge's
           env, or the challenge changed under the attempt) or `platform`
-          (the runners lost the runs).
+          (the runners lost the runs). `failure_message` gives the cause,
+          then whose move it is: a `challenge` verdict ends "Your submission
+          did not fail: the challenge has to be fixed before a new deploy can
+          pass.", a `platform` one "Your submission did not fail: deploy
+          again."
         - `queue_info` — `queue_position`, `queue_total`, `created_at_ts`,
           `in_queue_for_second`; all-null when nothing is queued. Also why
           the runs wait: `challenge_updating` / `challenge_updating_message`
@@ -3884,6 +3902,8 @@ class MLArenaClient:
           its id**, the others are the opponents: `submission_id`,
           `submission_name`, `user_name`, `submission_status` (that
           submission's status now: `deleted` when it was deleted since),
+          `is_benchmark` (the seat is the challenge's benchmark: name it so,
+          not by its stored `submission_name`),
           `agent_attached_player_id`, `env_player_name`, `score`,
           `score_variance`, `n_episodes`, `score_ci95`, `agent_nb_steps`,
           `game_outcome` and `final_rank` (both None on a solo run),
@@ -3947,11 +3967,14 @@ class MLArenaClient:
             raise _failed(SubmissionError, "submission_deploys", resp)
         return resp.json()
 
-    def my_submissions(self) -> dict:
-        """Every submission you have made, across every challenge.
+    def my_submissions(self, challenge_id: int | None = None) -> dict:
+        """Every submission you have made, across every challenge, or on one
+        challenge with `challenge_id`.
 
         Mirrors `GET /api/submissions/mine` (`my_submissions.py`) — what the
-        console's My Submissions page lists.
+        console's My Submissions page lists. `challenge_id` (`?challenge_id=`)
+        keeps that challenge's rows, under the same rules; a challenge where
+        you have none, or no such challenge, gives an empty list.
 
         Lists your own submissions and, on a challenge where you are in a
         team, your teammates' (a team is one participant). Returns
@@ -3961,6 +3984,8 @@ class MLArenaClient:
         serves). Each row carries `id`, `submission_name`, `challenge_id`,
         `challenge_name`, `course_id`, `course_name`, `course_slug` (the
         challenge's course; all three None for an open challenge),
+        `kernel_version`, `capabilities` (the kind's flags, as
+        `challenge()` serves them; None without a configuration),
         `rank`, `created_at_ts`, `challenge_start_date_ts`
         (the challenge's own `start_date_ts` column), `last_end_run_ts`,
         `owner` (`{user_id, username, avatar_key}`), `viewer_role` (`owner` |
@@ -3972,11 +3997,20 @@ class MLArenaClient:
         `rank` is the place of the submission's row on the challenge
         leaderboard, one row per participant (the team's or your best active
         submission, as `leaderboard()` ranks it by default); None for a
-        submission that has no row there.
+        submission that has no row there, and always None on a challenge
+        whose `capabilities["leaderboard"]` is False (an exercise set ranks
+        nobody). `score` is the submission's score,
+        the value `leaderboard()` serves for it (None while unscored), and
+        `metric` the challenge's ranking MetricSpec (`label`, `order`,
+        `format`, `precision`: how to read `score`; None without one).
         """
+        params: dict = {}
+        if challenge_id is not None:
+            params["challenge_id"] = challenge_id
         resp = self._request("GET",
             self._url("/submissions/mine"),
             headers=self._headers(),
+            params=params,
             timeout=30,
         )
         self._handle_response(resp)
@@ -3991,7 +4025,8 @@ class MLArenaClient:
 
     def replays(self, challenge_id: int, limit: int = 12,
                 before_simulation_result_id: int | None = None,
-                mine: bool = False, order: str = "recent") -> dict:
+                mine: bool = False, order: str = "recent",
+                per_submission: bool = False) -> dict:
         """The challenge's runs that recorded a replay, newest first
         (`order="recent"`) or best first (`order="score"`).
 
@@ -4002,7 +4037,7 @@ class MLArenaClient:
         under the same keys: `simulation_result_id`, `created_at_ts`,
         `env_nb_steps`, `replay` = `{render_format, signed_url,
         render_size_bytes}` and `submission_results`, one per seat with
-        `id`, `submission_id`, `submission_name`, `user_name`,
+        `id`, `submission_id`, `is_benchmark`, `submission_name`, `user_name`,
         `agent_attached_player_id`, `env_player_name`, `score`,
         `game_outcome` and `final_rank`. No metrics, info messages, error
         kinds, resource figures or Elo: the gallery is every viewer's, so a
@@ -4021,7 +4056,13 @@ class MLArenaClient:
         run, unscored runs last (the console's "Best"); it is one page of
         `limit` rows, takes no `before_simulation_result_id`, and a
         multi-agent challenge answers 400. `mine=True` keeps the runs one of
-        your (or your team's) submissions played in. The route is open to
+        your (or your team's) submissions played in. `per_submission=True`
+        keeps one run per submission: each submission's best run among the
+        runs the other filters keep (its seat's score in the challenge's
+        direction, unscored last, then the newest), a multi-agent run listed
+        once; with `mine=True`, only your (or your team's) submissions count.
+        The best run is chosen before paging, so a later page never repeats a
+        submission. The route is open to
         anyone who can see the challenge. Pass a row to
         `download_replay` to save its file.
         """
@@ -4032,6 +4073,8 @@ class MLArenaClient:
             params["mine"] = "true"
         if order != "recent":
             params["order"] = order
+        if per_submission:
+            params["per_submission"] = "true"
         resp = self._request("GET",
             self._url(f"/challenges/{challenge_id}/replays"),
             headers=self._headers(),
@@ -4843,7 +4886,18 @@ class MLArenaClient:
         newest first, without those closed before their first message;
         `session_count` still counts them), `open_session_id` (your open
         session, or None) and `can_edit` (you are the challenge's staff, as
-        `challenge()["can_edit"]`).
+        `challenge()["can_edit"]`). `can_open` says whether you may open a
+        conversation now, and `can_open_reason` why not, the one reason
+        `open_chat_session` would refuse with (`ChatCannotOpenReason`:
+        `challenge_not_started` | `challenge_stopped` | `challenge_ended` |
+        `enrollment_required` | `on_hold` | `env_error` — the agent could
+        not load — | `agent_starting` — it has never loaded yet — |
+        `agent_offline` | `session_limit_reached`; None exactly when
+        `can_open` is true). `course` and `on_hold_message` are
+        `challenge()`'s: the course of a course challenge (None for an open
+        challenge) and the sentence to show while the challenge is paused
+        (None otherwise). `charter_accepted_at_ts` is when you accepted the
+        charter, None until your first conversation.
 
         Raises `ChallengeNotFoundError` when the challenge is not a chat
         challenge or is hidden from you.
@@ -4855,8 +4909,11 @@ class MLArenaClient:
 
     def wait_for_chat_agent(self, challenge_id: int, *, timeout: float = 180,
                             poll_interval: float = 3) -> dict:
-        """Wait until the challenge's agent is online. Returns the
-        `ChatChallengeView` that shows it (`agent_online: true`).
+        """Wait until the challenge's agent serves. Returns the first
+        `ChatChallengeView` whose `can_open_reason` is no longer
+        `agent_starting` or `agent_offline` (the agent is online with its
+        manifest registered, or another reason, which waiting does not
+        change, holds: `open_chat_session` then raises it).
 
         A chat challenge nobody used for 30 minutes has no agent running: it
         sleeps, and reading the challenge (`chat_challenge()`, which this
@@ -4882,7 +4939,9 @@ class MLArenaClient:
                     f"wait_for_chat_agent: the environment of challenge "
                     f"{challenge_id} failed to load; the challenge team has to fix it"
                 )
-            if view["agent_online"]:
+            # The server's one reason (`ChatCannotOpenReason`): only these
+            # two pass with time.
+            if view["can_open_reason"] not in ("agent_starting", "agent_offline"):
                 return view
             if time.monotonic() > deadline:
                 raise MLArenaError(
@@ -4892,13 +4951,17 @@ class MLArenaClient:
                 )
             time.sleep(poll_interval)
 
-    def open_chat_session(self, challenge_id: int) -> dict:
+    def open_chat_session(self, challenge_id: int, *, charter_accepted: bool = True) -> dict:
         """Open a conversation with the agent. Returns the new `ChatSessionView`.
 
         Mirrors `POST /api/chat/challenge/{cid}/sessions` with
-        `{"charter_accepted": true}`: calling this **is** accepting the
-        challenge's charter (`chat_challenge(cid)["manifest"]["charter_md"]`)
-        — the server keeps no session without it. Your group's submission is
+        `{"charter_accepted": charter_accepted}`. With the default `True`,
+        calling this **is** accepting the challenge's charter
+        (`chat_challenge(cid)["manifest"]["charter_md"]`); the server records
+        your first acceptance (`chat_challenge()["charter_accepted_at_ts"]`).
+        `charter_accepted=False` relies on that earlier acceptance and raises
+        `MLArenaError` (400, `.body["reason"] == "charter_required"`) when
+        there is none: the server keeps no session without it. Your group's submission is
         created on the first session (born active: nothing to upload or
         deploy) and your previous open session is closed — one open session
         per user per challenge.
@@ -4908,19 +4971,22 @@ class MLArenaClient:
         `participant`, `can_send`, `can_send_reason`.
 
         Raises `ChallengeNotFoundError` on a non-chat or hidden challenge, and
-        `MLArenaError` with the server's reason when it refuses (409: the
-        challenge is not started, the agent is offline or asleep — it sleeps
-        after 30 idle minutes, see `wait_for_chat_agent` —,
-        `max_sessions_per_participant` is reached, the agent is still
-        answering a message of your open session — wait for it first —, or
-        the challenge is on hold (its owner's credits are used up): that 409
-        carries `.body["reason"] == "on_hold"` beside `error`, and no
-        conversation is opened). `EnrollmentRequiredError` when you are not
-        enrolled in the challenge's course.
+        `MLArenaError` with the server's reason when it refuses. Each 409 of
+        the gate carries `.body["reason"]`, the `can_open_reason` of
+        `chat_challenge()`: the challenge is not started, stopped or ended;
+        the challenge is on hold (`on_hold`: its owner's credits are used up,
+        no conversation is opened); the agent could not load (`env_error`),
+        has not loaded yet (`agent_starting`) or is offline or asleep
+        (`agent_offline`: it sleeps after 30 idle minutes, see
+        `wait_for_chat_agent`); `max_sessions_per_participant` is reached
+        (`session_limit_reached`). A 409 without a reason: the agent is
+        still answering a message of your open session (wait for it first).
+        `EnrollmentRequiredError` when you are not enrolled in the
+        challenge's course.
         """
         return self._chat_call(
             "POST", f"/chat/challenge/{challenge_id}/sessions",
-            json_body={"charter_accepted": True}, ok=(200, 201),
+            json_body={"charter_accepted": charter_accepted}, ok=(200, 201),
             error_label="open_chat_session",
         ).json()
 
@@ -5754,8 +5820,15 @@ class MLArenaClient:
         participant pays nothing. A machine draws from one balance: the GPU
         machine from `gpu`, every other from `cpu`.
 
-        Returns `{"balances": [cpu, gpu]}`, each `{resource, balance, overrun,
-        full_grant, pct_used, alert_pct, grants}`: `balance` is negative
+        Returns `{"allowance", "balances": [cpu, gpu]}`. `allowance` is the
+        free allowance your monthly grants are: `teacher` when your email is
+        at a certified institution's domain, else `trial` (read now: a domain
+        certified mid-month shows `teacher` while this month's grant is still
+        the trial's). Each balance is `{resource, balance, overrun,
+        full_grant, monthly_grant, pct_used, alert_pct, grants}`:
+        `monthly_grant` is what this month's free grant on that balance holds
+        (`"0.0000"` when it has none; `full_grant` adds the other active
+        grants), and `balance` is negative
         while there is an `overrun` (what work already running cost after
         the balance reached 0; the next grant covers it first), `pct_used`
         the share of `full_grant` used (0 to 100), `alert_pct` the alert
@@ -5956,12 +6029,15 @@ class MLArenaClient:
         on the courses the caller belongs to or manages (None elsewhere). An
         enrolled row also carries the caller's `progress`, `next_lesson`,
         `progress_state`, `last_active_at_ts` and `next_due` (None on the
-        others). `next_due` is your next hand-in in the course,
-        `{challenge, due_at_ts, status}`: of the challenges it assigns, the
-        earliest-due one you can still act on, its progress cell
-        `not_submitted`, `failed` or `below_bar` and due in the future (the
-        cell `my_progress()` serves; ties in course order); None when there
-        is none.
+        others): `progress` is `my_progress()`'s `content` (lessons
+        `completed` / `total` / `pct`, and `challenges_passed` /
+        `challenges_total` / `challenges_todo`), `progress_state` its
+        `progress_state`.
+        `next_due` is your next hand-in in the course,
+        `{challenge, due_at_ts, status}`: the earliest-due of your progress
+        cells still `todo` (the cell `my_progress()` serves), an overdue one
+        first, ties in course order; None when no cell with a due date is
+        still to do.
         Returns a DataFrame if pandas is installed, else a list of dicts.
 
         A challenge's course is `challenge(id)["course_id"]` (4.23.0 removed
@@ -6159,10 +6235,16 @@ class MLArenaClient:
         state + challenge results.
 
         Mirrors `GET /api/academic_courses/{course_id}/progress/me`. Requires
-        enrollment (or manage rights). `progress_state` is `not_started`,
+        enrollment (or manage rights). `content` counts the published
+        lessons (`completed`, `total`, `pct`) and the challenge cells
+        listed (`challenges_total`), achieved (`challenges_passed`:
+        `passed`, or `submitted` on a challenge with no bar) and left to do
+        (`challenges_todo`: the cells whose `todo` is True).
+        `progress_state` is `not_started`,
         `in_progress` (a lesson opened, the course not done) or `done` (every
-        published lesson completed) — the same value `list_courses()` serves
-        on the caller's enrolled row. Each challenge cell carries `score`
+        published lesson completed, no challenge cell still `todo`, and the
+        course holds at least one lesson or challenge) — the same values
+        `list_courses()` serves on the caller's enrolled row. Each challenge cell carries `score`
         (the best submission's), `number_of_runs`, `submission_name`,
         `pass_threshold`, `passed` (null when there is nothing to judge) and
         `metric`, the challenge's ranking MetricSpec (its `order` "desc":
@@ -6177,7 +6259,10 @@ class MLArenaClient:
         `below_bar` against the course's bar, or `submitted` when the
         challenge has no bar. `due_at_ts` is by when it is due (its
         `end_date_ts`, else the course's `end_date` at 23:59:59 UTC, else
-        None) and `team_name` names your team on it (else None).
+        None), `todo` whether it is still yours to do (`status`
+        `not_submitted`, `scoring`, `failed` or `below_bar` on a challenge
+        that still takes submissions — started, its end not passed —,
+        overdue included) and `team_name` names your team on it (else None).
         """
         return self._json_call(
             "GET", f"/academic_courses/{course_id}/progress/me",
@@ -6195,7 +6280,7 @@ class MLArenaClient:
         `summary`, `icon`, `is_published`, `lesson_count`,
         `challenge_count`, `source_revision`, `lessons`
         and `challenges` (each `challenge_id`, `challenge`, `position`,
-        `pass_threshold`, `metric`; `challenge` is the challenge's
+        `pass_threshold`, `metric`, `due_at_ts`; `challenge` is the challenge's
         reference, `can_copy` included: see `challenge_overview`).
         """
         return self._json_call(
@@ -6256,7 +6341,9 @@ class MLArenaClient:
         move out are the bundle's); moving it into a bundle-managed module is
         allowed. Partial: a key left out is left alone. Returns the
         challenge's row as the module lists it (`challenge_id`, `challenge`,
-        `position`, `pass_threshold`, `metric`). The course's staff.
+        `position`, `pass_threshold`, `metric`, `due_at_ts`: its
+        `end_date_ts`, else the course's `end_date` at 23:59:59 UTC, else
+        None). The course's staff.
         """
         unknown = set(fields) - {"pass_threshold", "module_id"}
         if unknown:
@@ -6528,8 +6615,8 @@ class MLArenaClient:
         """List a course's modules in order, each with its `lessons` (the
         lesson summaries of `get_module`, in order, each with
         `visible_to_students`) and its `challenges` (each `challenge_id`,
-        `challenge`, `position`, `pass_threshold`, `metric`; `challenge` is
-        the challenge's reference, `can_copy` included: see
+        `challenge`, `position`, `pass_threshold`, `metric`, `due_at_ts`;
+        `challenge` is the challenge's reference, `can_copy` included: see
         `challenge_overview`).
 
         Mirrors `GET /api/teacher/course/{id}/modules`. A row's one id is
@@ -6891,11 +6978,13 @@ class MLArenaClient:
         chat or exercise team with no score yet included), a deploy or a
         first run on its way, a failed upload or deploy; then a
         scored line under or over the bar, or scored on a challenge with no
-        bar), `due_at_ts` (as in `my_progress`), `team_id` and `team_name`
-        (the student's team on that challenge, else None). A student row
+        bar), `due_at_ts` and `todo` (as in `my_progress`), `team_id` and
+        `team_name` (the student's team on that challenge, else None). A student row
         carries `student_email`, `enrolled_at_ts`, `passed_count` (pass bars
         cleared, out of the payload's `pass_bar_count`) and `missing_count`
-        (cells `not_submitted` on the challenges students see).
+        (cells `not_submitted` on the challenges students see: in a module
+        visible to students and not a draft; a stopped or ended challenge
+        still counts).
         `export_course_grades_csv` is this payload as a CSV.
 
         An exercise set (the in-lesson exercises) is an entry like the

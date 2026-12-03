@@ -49,7 +49,8 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   methods: `challenge(cid)["agent_template"]` (None when the challenge stores
   none: a new submission then starts from the platform's default `agent.py`,
   a `class Agent` with `predict(self, data)`). An upload without a
-  `class Agent` is refused ("Agent class not found in agent.py"), and so is
+  `class Agent` is refused ("agent.py defines LunarAgent, not Agent: rename
+  your class to Agent.", or "agent.py has no class named Agent."), and so is
   one missing a method the template declares.
 - On a file challenge, upload the file it names:
   `client.submit(cid, files=[...])` with `challenge(cid)["entry_filename"]`
@@ -59,6 +60,55 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   instance), the files against `max_upload_files` and `max_upload_size_bytes`.
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
+
+## 4.31.0 — what is still to do, and the charter accepted once
+
+Breaking for scripts that read `progress_state` as "every lesson read", or
+match the old wording of a deploy verdict or an upload refusal.
+
+- **`todo` on every progress cell** (`my_progress()`, `course_progress()`,
+  `challenge()["my_progress"]`): the cell is still the student's to do,
+  its `status` `not_submitted`, `scoring`, `failed` or `below_bar` on a
+  challenge that still takes submissions (started, its end not passed),
+  overdue included.
+- **`done` reads the challenges too.** `progress_state` is `done` when the
+  published lessons are completed (or there are none), no cell is `todo`,
+  and the course holds at least one lesson or challenge: a course of
+  challenges only can be done.
+- **`next_due`** (`list_courses()`) is the earliest-due cell still `todo`,
+  an overdue one first (its `status` can be `scoring`).
+- `my_progress()["content"]` and the enrolled rows' `progress`
+  (`list_courses()`) add `challenges_passed` and `challenges_total`.
+- `my_submissions(challenge_id=None)`: one challenge's rows when given.
+  Rows carry `score` and `metric` (the challenge's ranking MetricSpec).
+- `replays(..., per_submission=False)`: `True` keeps each submission's best
+  run. Every seat (`submission_results`) of `replays()`, `replay()`,
+  `latest_replays()`, `submission_runs()` and `creator_runs()` carries
+  `is_benchmark`.
+- `credits()` serves `allowance` (`trial` | `teacher`) and, per balance,
+  `monthly_grant` (this month's free grant).
+- `chat_challenge()` serves `can_open` / `can_open_reason` (the reason
+  `open_chat_session` refuses with: the 409 carries it as
+  `.body["reason"]`), `course`, `on_hold_message` and
+  `charter_accepted_at_ts`. `open_chat_session(cid, charter_accepted=True)`:
+  the first acceptance is recorded; `False` needs one on record (else 400
+  `charter_required`). An open is also refused while the agent could not
+  load (`env_error`) or has not loaded yet (`agent_starting`), and
+  `wait_for_chat_agent()` (so `chat().say()`) now waits until
+  `can_open_reason` is neither `agent_starting` nor `agent_offline`.
+- `workspace()` course rows carry `students_behind_count`,
+  `next_due_at_ts` and `next_due_challenge_name`; module challenge rows
+  (`get_module()`, `list_course_modules()`, `update_course_challenge()`)
+  carry `due_at_ts`; `creator_challenge()` carries `module_title`,
+  `module_is_published` and `due_at_ts`.
+- **Reworded:** a deploy verdict (`failure_message`) gives the cause, then
+  whose move it is ("Your submission did not fail: deploy again." for the
+  platform's, "… the challenge has to be fixed before a new deploy can
+  pass." for the challenge's), and names no one to contact. The CSV
+  column and id refusals and the missing `class Agent` refusal name what
+  to fix in plain words. The `benchmark_missing` start blocker offers the
+  scoring form's baseline only when the form wrote env.py. Read `code`s
+  and `failure_owner`, not sentences.
 
 ## 4.30.0 — where a student stands, and by when
 
@@ -2567,7 +2617,7 @@ chat.reset()                                            # close it and start a f
 
 - `client.chat_challenge(challenge_id)` — the participant view: `manifest` (bot name, `charter_md`, the public `scoring_rules`), `agent_online`, limits, your group's `participant` (`total_amount_eur`, `scoreboard`, `rank`), your `sessions`.
 - `client.wait_for_chat_agent(challenge_id, timeout=180)` — an agent nobody used for 30 minutes sleeps; reading the challenge wakes it, and this waits until `agent_online`. `chat().say()` does it for you.
-- `client.open_chat_session(challenge_id)` — opens a session **and accepts the charter**; returns the `ChatSessionView`. One open session per user per challenge.
+- `client.open_chat_session(challenge_id)` — opens a session **and accepts the charter** (recorded once: `chat_challenge()["charter_accepted_at_ts"]`; `charter_accepted=False` relies on that earlier acceptance); returns the `ChatSessionView`. One open session per user per challenge. `chat_challenge()["can_open"]` / `["can_open_reason"]` say beforehand whether it would open.
 - `client.send_chat_message(session_id, content, wait=True, timeout=180, poll_interval=0.7)` — sends, then polls `chat_session` until that turn is `completed` (returns the final view) or `failed` (raises `MLArenaError` naming the turn's `error_type`, plus its `error_message` when served — to the challenge's staff only). `wait=False` returns the 202 `{"turn", "message"}` (the turn as the session view serves it).
 - `client.chat_session(session_id)` (`participant.total_amount_eur` + `scoreboard`, `can_send` with `can_send_reason`), `client.close_chat_session(session_id)`, `client.export_chat_session(session_id, format="json"|"md")` — the evidence: transcript, tool log, scoring events with their `evidence` blobs, turn timings, totals.
 - Staff: `client.chat_admin(challenge_id)`, `client.update_chat_settings(challenge_id, llm_base_url=…, llm_model=…, llm_api_key=…, turn_timeout_sec=…, max_turns_per_session=…, max_sessions_per_participant=…)` (only the keywords you pass are sent; `None` lifts a limit, `llm_api_key=""` clears the key), `client.chat_sessions(challenge_id, status=None)`, `client.void_chat_session(session_id, reason)` / `unvoid_chat_session(session_id)`, `client.export_chat_evidence(challenge_id)`.

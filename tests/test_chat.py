@@ -166,7 +166,8 @@ def _event(event_id, turn_id, rule_key, label, amount):
 
 
 # The keys of `ChatChallengeView` that `wait_for_chat_agent` reads.
-AGENT_ONLINE = {"status": "started", "env_status": "ready", "agent_online": True}
+AGENT_ONLINE = {"status": "started", "env_status": "ready", "agent_online": True,
+                "can_open_reason": None}
 
 
 class ScriptedChatBackend:
@@ -216,8 +217,10 @@ class ScriptedChatBackend:
             return 200, self.view()
         if method == "GET" and "/chat/challenge/" in path:
             self.wake_polls_left -= 1
+            awake = self.wake_polls_left < 0
             return 200, {"status": "started", "env_status": "ready",
-                         "agent_online": self.wake_polls_left < 0}
+                         "agent_online": awake,
+                         "can_open_reason": None if awake else "agent_offline"}
         raise AssertionError(f"unexpected {method} {path}")
 
     def _advance(self):
@@ -267,6 +270,15 @@ def test_open_chat_session_accepts_the_charter_and_returns_the_view(monkeypatch)
     assert (rec.last["method"], rec.last["path"]) == ("POST", "/chat/challenge/4/sessions")
     assert rec.last["json"] == {"charter_accepted": True}
     assert rec.last["headers"]["Content-Type"] == "application/json"
+
+
+def test_open_chat_session_can_rely_on_an_earlier_acceptance(monkeypatch):
+    """`charter_accepted=False` sends false: the server opens only when the
+    caller accepted the charter before (else its 400 `charter_required`)."""
+    created = _view(session_id=6)
+    c, rec = make_client(monkeypatch, lambda *_: (201, created))
+    assert c.open_chat_session(4, charter_accepted=False) == created
+    assert rec.last["json"] == {"charter_accepted": False}
 
 
 def test_chat_session_route(monkeypatch):
@@ -579,11 +591,35 @@ def test_say_wakes_a_sleeping_agent_before_it_opens(monkeypatch, clock):
 
 
 def test_wait_for_chat_agent_gives_up_after_the_timeout(monkeypatch, clock):
-    view = {"status": "started", "env_status": "ready", "agent_online": False}
+    view = {"status": "started", "env_status": "ready", "agent_online": False,
+            "can_open_reason": "agent_offline"}
     c, rec = make_client(monkeypatch, lambda m, p, k: (200, view))
     with pytest.raises(MLArenaError, match="timed out after 10s"):
         c.wait_for_chat_agent(4, timeout=10)
     assert len(rec.calls) == 5  # t = 0, 3, 6, 9, 12
+
+
+def test_wait_for_chat_agent_waits_for_the_manifest_too(monkeypatch, clock):
+    # Online (the `loading` post is a heartbeat) but no manifest registered
+    # yet: the open would answer 409 `agent_starting`, so the wait goes on.
+    views = iter([
+        {"status": "started", "env_status": "loading", "agent_online": True,
+         "can_open_reason": "agent_starting"},
+        {"status": "started", "env_status": "ready", "agent_online": True,
+         "can_open_reason": None},
+    ])
+    c, rec = make_client(monkeypatch, lambda m, p, k: (200, next(views)))
+    assert c.wait_for_chat_agent(4)["can_open_reason"] is None
+    assert len(rec.calls) == 2 and clock.sleeps == [3]
+
+
+@pytest.mark.parametrize("reason", ["on_hold", "enrollment_required", "session_limit_reached"])
+def test_wait_for_chat_agent_returns_on_a_reason_time_does_not_change(monkeypatch, clock, reason):
+    view = {"status": "started", "env_status": "ready", "agent_online": False,
+            "can_open_reason": reason}
+    c, rec = make_client(monkeypatch, lambda m, p, k: (200, view))
+    assert c.wait_for_chat_agent(4) == view
+    assert len(rec.calls) == 1 and clock.sleeps == []
 
 
 @pytest.mark.parametrize("view, reason", [
@@ -670,7 +706,7 @@ def test_chat_names_are_exported_at_package_level():
     assert mlarena.ChatConversation is ChatConversation
     assert mlarena.ChatSessionNotFoundError is ChatSessionNotFoundError
     assert issubclass(mlarena.ChatSessionNotFoundError, mlarena.NotFoundError)
-    assert mlarena.__version__ == "4.30.0"
+    assert mlarena.__version__ == "4.31.0"
 
 
 def test_update_chat_settings_sends_max_concurrent_turns(monkeypatch):

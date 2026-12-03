@@ -686,6 +686,9 @@ def test_replays_sends_only_the_passed_keys():
     _expect(rec.last["headers"]["Authorization"].startswith("Bearer "), "token")
     c.replays(7, order="score")
     _expect(rec.last["params"] == {"limit": 12, "order": "score"}, rec.last["params"])
+    c.replays(7, per_submission=True, mine=True)
+    _expect(rec.last["params"] == {"limit": 12, "mine": "true", "per_submission": "true"},
+            rec.last["params"])
 
 
 def test_latest_replays_reads_the_public_challenges_newest():

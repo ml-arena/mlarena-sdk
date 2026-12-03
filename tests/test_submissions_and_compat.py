@@ -1930,7 +1930,11 @@ def test_my_submissions_route_and_shape():
 
     assert rec.last["method"] == "GET"
     assert rec.last["path"] == "/submissions/mine"
+    assert rec.last["params"] == {}
     assert out["deployment_limits"]["daily_deploys_remaining"] == 3
+
+    c.my_submissions(challenge_id=4)
+    assert rec.last["params"] == {"challenge_id": 4}
 
 
 def test_old_submission_reads_forward_to_the_submission():
