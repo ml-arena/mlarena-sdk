@@ -7831,7 +7831,13 @@ class MLArenaClient:
         last_error_at_ts}`: `error_type` names the cause, `error_message` is
         the sentence to act on, `last_error` the platform's answer),
         `resource_link_title` (the activity's title on the platform, None
-        until a launch carries one) and `is_graded` (the link sends grades).
+        until a launch carries one), `is_graded` (the link sends grades),
+        `grade_to_pass` (the value to set as the platform's *Grade to pass*:
+        a graded exercise set's bar in `solved_pct`, 100.0 for another graded
+        challenge, None otherwise) and `instructors_not_staff` (the platform
+        teachers who opened the activity and are not the course's staff, last
+        launch first: `{user_id, username, last_launch_at_ts}`; the owner adds
+        one with `add_course_assistant(course_id, username)`).
         A course link opens the course and sends no grade; a challenge link
         sends its challenge's grade when the challenge is graded (an exercise
         set, or a challenge with a pass bar): one graded challenge is one

@@ -21,11 +21,13 @@ BASE = "https://example.com"
 LINKS = [{
     "link_key": "k3y", "platform": {"id": 1, "name": "SCAI Moodle"},
     "platform_context_title": "ML 101", "resource_link_title": "Week 1", "course_id": 18,
-    "challenge": None, "is_bound": True, "is_graded": False, "learner_count": 24,
+    "challenge": None, "is_bound": True, "is_graded": False, "grade_to_pass": None, "learner_count": 24,
     "grade_counts": {"waiting": 3, "pending": 0, "sent": 40, "failed": 1},
     "failures": [{"challenge": {"id": 40, "name": "House prices"}, "username": "ann",
                   "last_error": "Score: HTTP 404 from the platform",
                   "last_error_at_ts": "2026-12-02T10:00:00Z"}],
+    "instructors_not_staff": [{"user_id": 7, "username": "tina",
+                               "last_launch_at_ts": "2026-12-02T09:00:00Z"}],
 }]
 
 
