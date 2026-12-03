@@ -60,6 +60,72 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.30.0 — where a student stands, and by when
+
+Breaking for scripts that read a progress cell's `status`, call
+`public_stats()`, or read a chat team's `score` before its first breach.
+
+- **A progress cell's `status` says whether the bar is cleared.**
+  `scored` is gone: with a score, a cell is `passed` or `below_bar` (the
+  course's bar on the challenge, the leaderboard's pass rule) or
+  `submitted` (the challenge has no bar). Without one it stays
+  `not_submitted`, `scoring` or `failed`. In `my_progress()`,
+  `course_progress()` and `challenge()["my_progress"]`. `scoring` means a
+  run is still to come: a chat or exercise team with no score yet is
+  `not_submitted`.
+- **Due dates.** A progress cell carries `due_at_ts`: the challenge's
+  `end_date_ts`, else its course's `end_date` at 23:59:59 UTC, else None.
+  `challenge()` serves it too (`due_at_ts`, None on an open challenge),
+  with `my_progress`, your own cell on it (None when you are not enrolled).
+  `list_courses()` rows you are enrolled in carry `next_due`
+  (`{challenge, due_at_ts, status}`): your earliest-due challenge you can
+  still act on (`not_submitted`, `failed` or `below_bar`, due in the
+  future).
+- `challenge()` also serves `metrics` (the score declaration,
+  `leaderboard()`'s list) and, on a chat challenge, `chat_manifest` (the
+  bot, its charter, the public rules, the barème, the tools), without
+  waking the chat agent.
+- `course_progress()` student rows carry `missing_count`: the challenges
+  students see on which they handed in nothing.
+- `challenge_overview()` counters carry `students` (enrolled in the
+  course) and `passed` (of them, those whose cell is `passed`; None
+  without a bar), both None on an open challenge (and in `workspace()`).
+- `enrollment_info()["course"]` names its owner: `owner_username`,
+  `owner_avatar_key`.
+- `received_invitations(challenge_id=None)`: only a challenge's
+  invitations when given. Every invitation names its team's challenge
+  (`challenge_id`, `challenge_name`, `challenge_slug`).
+- `my_submissions()` rows carry `failure_owner` (on a `deploy_failed`
+  row: `participant`, `challenge` or `platform`), and the benchmark of a
+  challenge you staff is no longer listed or counted.
+  `creator_submissions()` rows carry `is_benchmark`.
+- `chat_challenge()` carries `can_edit` (you are the challenge's staff).
+- `staffed()` lists a course's challenges in the course's content order.
+- **Boards.** `global_ranking()` lists ranked users only (points > 0), so
+  `rank` is never None and `total_users` counts them. On a leaderboard
+  whose ranking aggregates by anything but `mean` or `rating` (chat sums,
+  exercise sets), equal scores share a rank whatever their number of runs.
+  A chat team's `score` is None until its first scoring event; a line with
+  no score earns no medal and no points.
+- **Removed: `public_stats()`**. Its route `GET /api/public/stats/` answers
+  410.
+- The sentences of `start_challenge`'s refusals (`start_blockers`) are
+  reworded; their `code`s are unchanged: read the codes.
+- **`open_join_code` replaces `join_code`** on `course(slug)` and on
+  `challenge(cid)["course"]`: the code anyone may enroll with, None for a
+  private course and for one that takes no enrollment (ended, archived). A
+  challenge's course no longer serves the code of an ended course. The
+  course listings and your own courses (`list_courses`, `workspace()`,
+  `create_course`) keep `join_code`, the code you hand out. No alias.
+- New: **LMS links** (LTI 1.3). A course's activities in an LMS such as
+  Moodle, bound to the course or to one of its challenges, and the grades
+  sent back: `course_lti_links(course_id)` (`GET
+  /api/teacher/course/{id}/lti-links`, Settings › LMS links: per link its
+  platform, the platform course, the challenge, the learners who launched
+  it, the grade counts and the latest failures) and
+  `retry_lti_grades(course_id, link_key)` (the link's failed grades sent
+  again, `{"retried": n}`). An `author` key, on a course you own or assist.
+
 ## 4.29.0 — one name per field, publishing is an admin's
 
 Breaking for scripts that read course progress or publish a challenge, or
@@ -87,12 +153,6 @@ that read `me()["has_teacher_access"]` or a challenge's owner id.
   whatever their end date, archived ones included.
 - `course(slug)["can_edit"]`: you may open the course's workspace; unlike
   `can_manage` it stays True with `as_student=True`.
-- **`open_join_code` replaces `join_code`** on `course(slug)` and on
-  `challenge(cid)["course"]`: the code anyone may enroll with, None for a
-  private course and for one that takes no enrollment (ended, archived). A
-  challenge's course no longer serves the code of an ended course. The
-  course listings and your own courses (`list_courses`, `workspace()`,
-  `create_course`) keep `join_code`, the code you hand out. No alias.
 
 - **A progress cell names its fields as the leaderboard row does.** In
   `my_progress()["challenges"]` and `course_progress()["students"][i]["challenges"]`,
@@ -121,14 +181,6 @@ that read `me()["has_teacher_access"]` or a challenge's owner id.
   (`upload_env_file`, `update_env_file_content`) names the layout
   `submission_layout` too (it said `csv_ground_truth`). The old method is a
   deprecated alias of the new one; the old route answers 410.
-- New: **LMS links** (LTI 1.3). A course's activities in an LMS such as
-  Moodle, bound to the course or to one of its challenges, and the grades
-  sent back: `course_lti_links(course_id)` (`GET
-  /api/teacher/course/{id}/lti-links`, Settings › LMS links: per link its
-  platform, the platform course, the challenge, the learners who launched
-  it, the grade counts and the latest failures) and
-  `retry_lti_grades(course_id, link_key)` (the link's failed grades sent
-  again, `{"retried": n}`). An `author` key, on a course you own or assist.
 
 ## 4.28.1 — what a challenge on hold refuses, in the docs
 
@@ -2387,7 +2439,7 @@ shares the active-submission limit. A team carries `id`, `challenge_id`,
 - `client.challenge_team(challenge_id)` — your team there, or None.
 - `client.create_team(challenge_id, name)` (you lead it), `update_team(team_id, name)`, `delete_team(team_id)` (leader), `leave_team(team_id)` (a member; a leader deletes instead), `remove_team_member(team_id, member_id)` (leader; `member_id` is `member["id"]`).
 - `client.search_teams(challenge_id, q)` — up to 5 users with a submission on the challenge whose username contains `q`: whom you may invite.
-- `client.invite_to_team(team_id, user_id)`, `pending_invitations(team_id)`, `cancel_invitation(invitation_id)` (leader); `client.received_invitations()`, `respond_to_invitation(invitation_id, accept)` (accepting is a 409 when the team would go over the challenge's active-submission limit: `err.body["excess"]`).
+- `client.invite_to_team(team_id, user_id)`, `pending_invitations(team_id)`, `cancel_invitation(invitation_id)` (leader); `client.received_invitations(challenge_id=None)` (one challenge's when given), `respond_to_invitation(invitation_id, accept)` (accepting is a 409 when the team would go over the challenge's active-submission limit: `err.body["excess"]`).
 - `client.link_datagouv_reuse(team_id, url)` / `unlink_datagouv_reuse(team_id)` — a data.gouv.fr reuse on a challenge partnered with data.gouv.fr (leader).
 
 ## Full participant workflow
@@ -2436,7 +2488,6 @@ print(c.leaderboard(cid).head())
 - `client.available_kinds()` — author scope. What `kernel_version` accepts; each kind's `has_machine`, `runtime_defaults` and `runtime_presets`.
 - `client.machines(kernel_version=None)` — author scope. The machines (and their queues) you may run a challenge on, each with its ceilings, its `energy_profile` and its `rate`: what a minute on it costs (`credits_per_minute`) and the balance it is taken from (`resource`: `cpu` | `gpu`); `None` on a machine that charges nothing.
 - `client.list_tags()` — public read of the tag catalog.
-- `client.public_stats()` — public read of the landing counters: `users`, `challenges` (what `challenges()` lists for you), `submissions`.
 - `client.challenge_tags(challenge_id)` — author scope. The tags currently on a challenge.
 - `client.set_challenge_tags(challenge_id, tag_names=None, tag_ids=None)` — author scope. Replaces the tag set on a challenge you own; pass `[]` to clear all tags.
 

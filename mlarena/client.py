@@ -531,7 +531,8 @@ class MLArenaClient:
         """Invite a user onto your team (leader only).
 
         Mirrors ``POST /api/teams/{team_id}/invitations`` and returns the
-        created invitation. 409 if the recipient is already on a team for the
+        created invitation (its team, its challenge: ``challenge_id``,
+        ``challenge_name``, ``challenge_slug``, recipient and sender). 409 if the recipient is already on a team for the
         challenge, 400 if an invitation is already pending for them.
         """
         resp = self._request("POST", self._url(f"/teams/{team_id}/invitations"),
@@ -554,13 +555,18 @@ class MLArenaClient:
             raise _failed(MLArenaError, "pending_invitations", resp)
         return resp.json()
 
-    def received_invitations(self) -> list:
+    def received_invitations(self, challenge_id: int | None = None) -> list:
         """The pending team invitations addressed to you.
 
-        Mirrors ``GET /api/teams/invitations/received``.
+        Mirrors ``GET /api/teams/invitations/received[?challenge_id=]``.
+        With ``challenge_id``, only the invitations to a team of that
+        challenge; without it, every challenge's. Each invitation names its
+        team's challenge: ``challenge_id``, ``challenge_name``,
+        ``challenge_slug`` (as every invitation the team methods return).
         """
+        params = {} if challenge_id is None else {"challenge_id": challenge_id}
         resp = self._request("GET", self._url("/teams/invitations/received"),
-                             headers=self._headers())
+                             params=params, headers=self._headers())
         self._handle_response(resp)
         if resp.status_code != 200:
             raise _failed(MLArenaError, "received_invitations", resp)
@@ -789,6 +795,25 @@ class MLArenaClient:
         `default_agent_runtime_id` the one a new submission gets (None for a
         file or chat challenge) — both written by the challenge's staff
         (`update_settings(agent_runtime_ids=…, default_agent_runtime_id=…)`).
+
+        `metrics` is the score declaration (`[MetricSpec, ...]`, the list
+        `leaderboard()` serves under the same name), None until the
+        challenge has an evaluation. `chat_manifest` is a chat challenge's
+        manifest (`bot_name`, `tagline`, `welcome_message`, `charter_md`,
+        `rules_public_md`, `scoring_rules` — `{key, label, amount_eur,
+        formula, repeatable, description}`, `amount_eur` a string like
+        `"300.00"` —, `tools` — `{name, description}` — and `accent`), the
+        one `chat_challenge()` serves; None for every other kind and before
+        the chat agent first started. Reading it here does not wake the chat
+        agent.
+
+        On a course challenge, `due_at_ts` is by when it is due: its
+        `end_date_ts`, else its course's `end_date` at 23:59:59 UTC, else
+        None (None on an open challenge). `my_progress` is your own progress
+        cell on it, the one `my_progress(course_id)` lists (`status`,
+        `score`, `passed`, `due_at_ts`, …); None when you are not enrolled
+        in its course, on an open challenge, on a challenge the course does
+        not show its students, and without a credential.
         """
         # Public route, but a non-public course challenge is only visible to a
         # caller the backend can identify: send the token.
@@ -959,7 +984,9 @@ class MLArenaClient:
         (a `user` key is refused: `PermissionDeniedError`). The rows are
         always your own, an admin's too. Returns `{"courses", "challenges"}`,
         each your own first, then the ones you assist, each group newest
-        first (courses: latest `start_date` first).
+        first (courses: latest `start_date` first); a course's challenges
+        come in the course's content order (module by module, then their
+        place in the module; a challenge in no module last).
 
         `courses`: the courses you own or assist on, archived ones left out.
         A row is `{id, name, code, slug, visibility, archived_at_ts, role,
@@ -1296,22 +1323,6 @@ class MLArenaClient:
         if resp.status_code != 200:
             raise _failed(MLArenaError, "list_tags", resp)
         return _to_dataframe(resp.json())
-
-    def public_stats(self) -> dict:
-        """The platform's three counters, as the landing page shows them.
-
-        Mirrors `GET /api/public/stats/` (`LandingStatsOut`): returns
-        `{"users": int, "challenges": int, "submissions": int}`. `users` and
-        `submissions` count every row; `challenges` counts what `challenges()`
-        lists for you. A public route; the bearer token travels anyway, as on
-        every read.
-        """
-        resp = self._request("GET", self._url("/public/stats/"),
-                             headers=self._headers(), timeout=30)
-        self._handle_response(resp)
-        if resp.status_code != 200:
-            raise _failed(MLArenaError, "public_stats", resp)
-        return resp.json()
 
     def set_challenge_tags(self, challenge_id: int,
                              tag_names: list[str] | None = None,
@@ -2998,7 +3009,8 @@ class MLArenaClient:
         row that is not `deploy_failed` and on the benchmark),
         `created_at_ts`, `last_end_run_ts`, `score` (the ranking value — the
         rating on a rated board), `metrics` (`{key: value}` for every
-        declared key), `number_of_runs`, `rank`, `restart_allowed` and the
+        declared key), `number_of_runs`, `rank`, `restart_allowed`,
+        `is_benchmark` (True on the challenge's benchmark row) and the
         status block.
         `rank` is the place of the submission's row on the challenge
         leaderboard, one row per participant (the team's or your best active
@@ -3038,7 +3050,11 @@ class MLArenaClient:
         `deploy_failed` now, and `deploy_failed_submissions_by_owner`
         (`participant`, `challenge`, `platform`, `unattributed`), both None
         on a kind that never deploys (chat, exercises: not "zero failures");
-        `last_submission_created_at_ts`. A course challenge's course is
+        `last_submission_created_at_ts`; `students`, the users enrolled in
+        the challenge's course (None for an open challenge), and `passed`,
+        how many of them have a progress cell `passed` on it (the grade
+        sheet's rule; None without a pass bar, without an evaluation, and
+        for an open challenge). A course challenge's course is
         `challenge(id)["course_id"]`: a challenge belongs to one course.
         """
         return self._creator_get(challenge_id, "/overview", "challenge_overview")
@@ -3948,9 +3964,11 @@ class MLArenaClient:
         `rank`, `created_at_ts`, `challenge_start_date_ts`
         (the challenge's own `start_date_ts` column), `last_end_run_ts`,
         `owner` (`{user_id, username, avatar_key}`), `viewer_role` (`owner` |
-        `teammate`: only the owner writes) and the status block. Deleted
-        submissions are not listed: a row you deleted is gone from here, as
-        from the console.
+        `teammate`: only the owner writes), `failure_owner` (who the latest
+        deploy's verdict blames: `participant`, `challenge` or `platform`;
+        None unless `status` is `deploy_failed`) and the status block.
+        Deleted submissions are not listed: a row you deleted is gone from
+        here, as from the console; nor is a challenge's benchmark.
         `rank` is the place of the submission's row on the challenge
         leaderboard, one row per participant (the team's or your best active
         submission, as `leaderboard()` ranks it by default); None for a
@@ -4599,6 +4617,13 @@ class MLArenaClient:
         key, and — when `window_days` is set — its `metrics_window` becomes
         one `metrics_window_<key>` column per key. Rows come in server rank
         order.
+
+        **Ties.** Equal scores share a rank (1, 1, 3). On a board whose
+        ranking spec aggregates by `mean` or `rating`, more runs come first
+        among equal scores; on every other board (a chat challenge's sum, an
+        exercise set's last value) they do not. Rows with no score share the
+        last rank. A chat team's `score` is None until a scoring event of a
+        conversation that is not voided counts for it.
         """
         challenge_id = challenge_id or self._last_challenge
         if challenge_id is None:
@@ -4665,13 +4690,14 @@ class MLArenaClient:
         `user_id`, `username`, `avatar_key`, `rank`, `current_points`,
         `medals_gold`, `medals_silver`, `medals_bronze`. Pass ``search`` to
         filter by username; matched rows carry their true global rank. Ties
-        share a rank (competition ranking: 1, 1, 3); a user with no points
-        holds no rank — `rank` is None on their row, which sits at the tail
-        in alphabetical order.
+        share a rank (competition ranking: 1, 1, 3). Only ranked users are
+        listed (an active account with points), so `rank` is always set;
+        a user with no points is on no page and in no search.
 
         The envelope's pagination block rides along as
         ``df.attrs["metadata"]`` — `total_pages`, `current_page`,
-        `total_users`, `has_next`, `has_prev` — the same way `leaderboard()`
+        `total_users` (the ranked users the board, or its search, lists),
+        `has_next`, `has_prev` — the same way `leaderboard()`
         carries its envelope blocks (a plain list, without pandas, cannot).
         It used to be dropped, so a caller could not tell a full page from
         the last one.
@@ -4699,7 +4725,7 @@ class MLArenaClient:
         Flat, under the same names a `global_ranking()` row uses: `user_id`,
         `username`, `rank`, `current_points`, `percentile`, `medals_gold`,
         `medals_silver`, `medals_bronze`, plus `position`: the user's 1-based
-        place in `global_ranking()`'s order (``page = (position - 1) //
+        place among the ranked users, in `global_ranking()`'s order (``page = (position - 1) //
         per_page + 1``), None when `rank` is. The route used to nest all but the
         first two under a `stats` key that this method silently unwrapped;
         both the wrapper and the unwrap are gone.
@@ -4812,10 +4838,12 @@ class MLArenaClient:
         `session_count` — the non-voided sessions, the leaderboard's
         `number_of_runs` —, `rank` — the group's place on `leaderboard()`,
         whose `score` is the same euro total under the fixed `loot` spec,
-        `format: "currency"`, `unit: "€"`), `sessions` (yours and your teammates',
+        `format: "currency"`, `unit: "€"`, None until your group's first
+        scoring event), `sessions` (yours and your teammates',
         newest first, without those closed before their first message;
-        `session_count` still counts them) and `open_session_id` (your open
-        session, or None).
+        `session_count` still counts them), `open_session_id` (your open
+        session, or None) and `can_edit` (you are the challenge's staff, as
+        `challenge()["can_edit"]`).
 
         Raises `ChallengeNotFoundError` when the challenge is not a chat
         challenge or is hidden from you.
@@ -5862,7 +5890,8 @@ class MLArenaClient:
         `{course, challenge_names, lesson_count, already_enrolled,
         ask_student_identity, has_student_info}`; the course sits under
         `course` with its own field names (`id`, `name`, `code`, `slug`, ...,
-        `organization`, `enrollment_state`).
+        `organization`, `enrollment_state`, and who runs it:
+        `owner_username`, `owner_avatar_key`).
         `ask_student_identity` is the course's setting: when it is False,
         `enroll_in_course` needs no student number or email.
         `already_enrolled` and `has_student_info` stay false for an anonymous
@@ -5926,7 +5955,13 @@ class MLArenaClient:
         is listed only to its members and staff, and `join_code` is set only
         on the courses the caller belongs to or manages (None elsewhere). An
         enrolled row also carries the caller's `progress`, `next_lesson`,
-        `progress_state` and `last_active_at_ts` (None on the others).
+        `progress_state`, `last_active_at_ts` and `next_due` (None on the
+        others). `next_due` is your next hand-in in the course,
+        `{challenge, due_at_ts, status}`: of the challenges it assigns, the
+        earliest-due one you can still act on, its progress cell
+        `not_submitted`, `failed` or `below_bar` and due in the future (the
+        cell `my_progress()` serves; ties in course order); None when there
+        is none.
         Returns a DataFrame if pandas is installed, else a list of dicts.
 
         A challenge's course is `challenge(id)["course_id"]` (4.23.0 removed
@@ -6135,8 +6170,14 @@ class MLArenaClient:
         `precision` say how to read `score`). `submission_id` is the
         submission behind `score` when the caller may open it (their own, or
         a teammate's). `status` says where you
-        stand on the challenge (`not_submitted` | `failed` | `scoring` |
-        `scored`) and `team_name` names your team on it (else None).
+        stand on the challenge: no score yet, `not_submitted`, `scoring`
+        (a run is still to come; never on a chat or exercise challenge, whose
+        team submission without a score is `not_submitted`) or `failed`;
+        with a score, `passed` /
+        `below_bar` against the course's bar, or `submitted` when the
+        challenge has no bar. `due_at_ts` is by when it is due (its
+        `end_date_ts`, else the course's `end_date` at 23:59:59 UTC, else
+        None) and `team_name` names your team on it (else None).
         """
         return self._json_call(
             "GET", f"/academic_courses/{course_id}/progress/me",
@@ -6845,16 +6886,20 @@ class MLArenaClient:
         the challenge, or the submission is public) and for a team's line
         held by a teammate the caller does not teach.
 
-        A cell also carries `status` (`not_submitted` | `failed` | `scoring` |
-        `scored`: nothing handed in, a failed upload or deploy, a deploy or a
-        first run on its way, a scored line), `team_id` and `team_name` (the
-        student's team on that challenge, else None). A student row carries
-        `student_email`, `enrolled_at_ts` and `passed_count` (pass bars
-        cleared, out of the payload's `pass_bar_count`).
+        A cell also carries `status` (`not_submitted` | `scoring` |
+        `failed` | `below_bar` | `passed` | `submitted`: nothing handed in (a
+        chat or exercise team with no score yet included), a deploy or a
+        first run on its way, a failed upload or deploy; then a
+        scored line under or over the bar, or scored on a challenge with no
+        bar), `due_at_ts` (as in `my_progress`), `team_id` and `team_name`
+        (the student's team on that challenge, else None). A student row
+        carries `student_email`, `enrolled_at_ts`, `passed_count` (pass bars
+        cleared, out of the payload's `pass_bar_count`) and `missing_count`
+        (cells `not_submitted` on the challenges students see).
         `export_course_grades_csv` is this payload as a CSV.
 
         An exercise set (the in-lesson exercises) is an entry like the
-        others: its `value` is the % of points solved. Its cells also carry
+        others: its `score` is the % of points solved. Its cells also carry
         `exercises`: `{solved, attempted, total}` counted over the set's
         active exercises (the student's, or their team's; zeros before the
         first Check), and its challenge meta `exercise_count`. Both are None

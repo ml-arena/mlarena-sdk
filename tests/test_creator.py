@@ -898,23 +898,6 @@ def test_generate_scoring_baseline_posts_and_returns_the_reply():
         raise AssertionError("a 400 must raise")
 
 
-def test_public_stats_reads_the_landing_counters():
-    stats = {"users": 12, "challenges": 3, "submissions": 40}
-    c, rec = make_client(lambda *_: (200, stats))
-    _expect(c.public_stats() == stats, "reply as served")
-    _expect((rec.last["method"], rec.last["path"]) == ("GET", "/public/stats/"),
-            (rec.last["method"], rec.last["path"]))
-
-
-def test_public_stats_refusal_carries_the_reply():
-    c, _ = make_client(lambda *_: (500, {"error": "boom"}))
-    try:
-        c.public_stats()
-    except MLArenaError as exc:
-        _expect(exc.status_code == 500, exc.status_code)
-    else:
-        raise AssertionError("expected MLArenaError")
-
 def test_end_challenge_puts_to_its_route():
     c, rec = make_client(lambda *_: (200, {"message": "Challenge ended successfully"}))
     c.end_challenge(7)

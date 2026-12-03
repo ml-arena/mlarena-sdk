@@ -75,6 +75,7 @@ TEAM = {
 
 INVITATION = {
     "id": 5, "team_id": 3, "team_name": "Team A",
+    "challenge_id": 4, "challenge_name": "Titanic", "challenge_slug": "titanic",
     "user_id": 7, "username": "invitee",
     "sender_id": 2, "sender_username": "leader",
     "status": "pending", "created_at_ts": "2026-09-01T10:05:00Z",
@@ -185,6 +186,23 @@ def test_received_invitations_route():
     c, rec = make_client(lambda *_: (200, [INVITATION]))
     assert c.received_invitations() == [INVITATION]
     assert rec.last["path"] == "/teams/invitations/received"
+    assert rec.last["params"] == {}
+
+
+def test_received_invitations_filters_on_a_challenge():
+    """4.30.0: `challenge_id` keeps the invitations to a team of that
+    challenge (`?challenge_id=`); each row names its team's challenge."""
+    c, rec = make_client(lambda *_: (200, [INVITATION]))
+    rows = c.received_invitations(challenge_id=4)
+    assert rec.last["path"] == "/teams/invitations/received"
+    assert rec.last["params"] == {"challenge_id": 4}
+    assert rows[0]["challenge_slug"] == "titanic"
+
+
+def test_public_stats_is_gone():
+    """4.30.0: `GET /api/public/stats/` was removed; so is the method."""
+    c, _ = make_client()
+    assert not hasattr(c, "public_stats")
 
 
 def test_respond_to_invitation_route_and_body():
