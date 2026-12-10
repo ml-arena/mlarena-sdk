@@ -3937,9 +3937,8 @@ class MLArenaClient:
           env, or the challenge changed under the attempt) or `platform`
           (the runners lost the runs). `failure_message` gives the cause,
           then whose move it is: a `challenge` verdict ends "Your submission
-          did not fail: the challenge has to be fixed before a new deploy can
-          pass.", a `platform` one "Your submission did not fail: deploy
-          again." When your own run decided it, `failure_kind` says how your
+          did not fail: the challenge has to be fixed before it can pass.",
+          a `platform` one "Your submission did not fail: try again." When your own run decided it, `failure_kind` says how your
           code failed (`code_error` | `timeout` | `oom_killed` | `crash`),
           `failure_file` / `failure_line` where (the last traceback frame in
           your submission's folder, relative to it, e.g. `agent.py`, 20;

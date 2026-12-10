@@ -222,9 +222,9 @@ match the old wording of a deploy verdict or an upload refusal.
   carry `due_at_ts`; `creator_challenge()` carries `module_title`,
   `module_is_published` and `due_at_ts`.
 - **Reworded:** a deploy verdict (`failure_message`) gives the cause, then
-  whose move it is ("Your submission did not fail: deploy again." for the
-  platform's, "… the challenge has to be fixed before a new deploy can
-  pass." for the challenge's), and names no one to contact. The CSV
+  whose move it is ("Your submission did not fail: try again." for the
+  platform's, "… the challenge has to be fixed before it can pass." for the
+  challenge's), and names no one to contact. The CSV
   column and id refusals and the missing `class Agent` refusal name what
   to fix in plain words. The `benchmark_missing` start blocker offers the
   scoring form's baseline only when the form wrote env.py. Read `code`s
