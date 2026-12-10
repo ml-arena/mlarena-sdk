@@ -61,6 +61,40 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.34.0 — added matches; the rounds of a board kept running
+
+- **`add_match(challenge_id, submission_id, opponent_ids)`**: a participant
+  adds a scored run of their submission against the opponents they pick
+  (`POST /api/submissions/challenge/{cid}/{sid}/runs`). `opponent_ids` holds
+  one id per other seat of a run: any active submission of the challenge
+  but its benchmark, your own other submissions and your teammates'
+  included. It spends one deploy of your daily quota (the same count as
+  `deploy_submission`) and is rated like any run. Only on a board ranked
+  by rating, while the challenge is started and its staff leave added
+  matches on. Returns the queued run.
+- **`submission_deploy_status(cid, sid)["can_add_match"]`**: whether
+  `add_match` would take a match of this submission now, the daily quota
+  aside (`deployment_limits["can_deploy"]`).
+- **`add_challenge_match(challenge_id, submission_ids)`**: the challenge's
+  staff add a run of the submissions they pick, one per seat
+  (`POST /api/creator_challenge/challenge/{id}/runs`), on any board, with no
+  quota; charged to the owner as an author run.
+- **A run's `added_by`** (`submission_runs()`, `creator_runs()`, the run
+  `add_match` / `add_challenge_match` return): `"participant"`, `"staff"`,
+  or None for a run the platform scheduled.
+- **`update_settings(...)`** takes `matchmaking_interval_minutes` (minutes
+  between two rounds of a board kept running, 60..1440, default 120),
+  `matchmaking_max_runs` (the most runs one round starts, 1..100, default
+  10) and `added_matches_enabled` (participants may add matches, default
+  True). The three are editable while the challenge runs and may be
+  written in `challenge.toml`.
+- On a rated board a run's `score_elo_before` is now written when the run
+  completes, not when it is queued: None on a pending or running run, and
+  `score_elo_before + score_elo_delta` is the rating after that run. A
+  rating moves less as it becomes certain (`elo_variance` shrinks with each
+  run), so a new submission still finds its place quickly and an
+  established one moves little on one result.
+
 ## 4.33.0 — LMS links: the grade to pass, and the teachers to add
 
 - **`course_lti_links(course_id)`**: each link carries `grade_to_pass` (the
@@ -2421,7 +2455,8 @@ Create a client. `api_key` is the full `mlk_<scope>_<lookup>_<secret>` token, `c
 - `client.rename_submission(submission_id, name)`, `client.set_submission_visibility(submission_id, is_public)` — the two halves of `update_submission`. Public opens its code, runs and replays to anyone signed in.
 - `client.submission_runs(submission_id, *, deploy_id=None, is_test=None, offset=0, limit=20)` — its runs of the last `retention_days` days (364: the replay bucket keeps a replay 365 days), newest first, paged, each with its signed replay URL; `deploy_id` keeps one attempt's runs.
 - `client.submission_deploys(submission_id)` — every deploy attempt, newest first.
-- `client.submission_deploy_status(challenge_id, submission_id)` — your two deploy quotas.
+- `client.submission_deploy_status(challenge_id, submission_id)` — your two deploy quotas, and `can_add_match`.
+- `client.add_match(challenge_id, submission_id, opponent_ids)` — a scored run of your submission against the opponents you pick (one per other seat, any active submission of the challenge but its benchmark); one deploy of your daily quota; a board ranked by rating whose staff leave added matches on. Returns the queued run (`added_by == "participant"`).
 - `client.tail_logs(challenge_id, submission_id, follow=False, poll_sec=5.0, timeout_sec=None)` — generator of status / run lines; stops on `is_settled`, emits a line only when what it says changed, and raises `SubmissionError` if `timeout_sec` runs out.
 - `client.status(submission_id=None)` — `submission()`, by default of the last submission.
 
@@ -2451,6 +2486,8 @@ if st["is_deployable"]:
 `submission_runs()["runs"]` (like `creator_runs()`) serves the one
 `RunResult`. A run carries the job's own `job_status`
 (`pending` | `running` | `completed` | `failed` | `cancelled`),
+`added_by` (`participant` | `staff` for a match added outside the
+platform's schedule, `None` for a scheduled run),
 `env_nb_steps`, the env's resource columns (its footprint:
 `env_metric_cpu_time_total_sec`, `env_metric_ram_gib_sec`,
 `env_metric_gpu_energy_j`, `env_metric_gpu_busy_sec`, `env_energy_wh`,
@@ -2608,7 +2645,7 @@ limited. Compute is paid from the owner's credits (`credits()`).
   3. **Challenge as code**: `export_config(cid, "challenge.toml")` writes every value you set, defaults commented; commit it with env.py and push the directory (`push_challenge`, or `mlarena challenge push` from a GitHub Actions workflow).
   `config_fields()` lists every key (group, level, who may write it, which kinds, frozen once started, allowed in the file); `config_schema()` is the file's JSON Schema. In a local test, `env.eval_context = mlarena.local.eval_context(".")` gives the env the platform's numbers (`self.eval_context["config"]["agent_max_time_per_step_second"]`).
 - `client.update_challenge(challenge_id, name=…, description=…, is_award_points=…, end_date_ts=…)` — the challenge row; `client.make_challenge_private(challenge_id)` withdraws an open challenge (making it public is an admin's, in the console).
-- `client.update_settings(challenge_id, …)` — the configuration + evaluation columns, under their own names: `simulation_timeout_sec`, `max_upload_size_bytes`, `max_upload_files`, `max_active_submissions_per_participant`, `submission_filename`, `metrics`, `window_days` (see [Metrics](#metrics)), `is_stop_after_deployment`, `deployment_nb_constraint_run`, `deployment_nb_initial_score_run`, `episode_budget_brackets`. Also `agent_max_time_per_step_second`, `simulation_max_steps` (the run limits), `render_delay_second` and `required_files`; `simulation_timeout_sec` at most the machine's `job_timeout_max_sec`. A key `challenge.toml` holds is refused (edit the file). The runtime: `machine_id` (from `machines(kernel_version)`), `env_cpu_request`, `env_cpu_limit`, `env_memory_request`, `env_memory_limit`, the `agent_*` sizing (kinds with `agent_containers`), `number_of_agents` (kinds with `multi_agent`). The keys only an admin sets (the data feed, `datagouv_topic_id`, GPUs, the env runtime image) are the console's. Answers `{"configuration": …, "evaluation": …, "config": …}`.
+- `client.update_settings(challenge_id, …)` — the configuration + evaluation columns, under their own names: `simulation_timeout_sec`, `max_upload_size_bytes`, `max_upload_files`, `max_active_submissions_per_participant`, `submission_filename`, `metrics`, `window_days` (see [Metrics](#metrics)), `is_stop_after_deployment`, `matchmaking_interval_minutes`, `matchmaking_max_runs`, `added_matches_enabled`, `deployment_nb_constraint_run`, `deployment_nb_initial_score_run`, `episode_budget_brackets`. Also `agent_max_time_per_step_second`, `simulation_max_steps` (the run limits), `render_delay_second` and `required_files`; `simulation_timeout_sec` at most the machine's `job_timeout_max_sec`. A key `challenge.toml` holds is refused (edit the file). The runtime: `machine_id` (from `machines(kernel_version)`), `env_cpu_request`, `env_cpu_limit`, `env_memory_request`, `env_memory_limit`, the `agent_*` sizing (kinds with `agent_containers`), `number_of_agents` (kinds with `multi_agent`). The keys only an admin sets (the data feed, `datagouv_topic_id`, GPUs, the env runtime image) are the console's. Answers `{"configuration": …, "evaluation": …, "config": …}`.
 - Env: `client.list_env_files(challenge_id)`, `upload_env_file`, `update_env_file_content`, `delete_env_file(challenge_id, filename)`, `check_env(challenge_id, content)` (the structural check, without saving). Saving or deleting `challenge.toml` applies or forgets the config file.
 - Bundle: `client.push_challenge(challenge_id, path, subpath=None, dry_run=False)` replaces the challenge's files with a directory (or a `.zip` / `.tar.gz` of it) in one all-or-nothing step: the env folder, `challenge.toml` applied, plus the overview, agent template and image when the bundle holds them. `client.import_challenge_from_github(challenge_id, "owner/name", ref=None, path=None, dry_run=False)` does the same from a public repository. Both answer the report: `env_files`, `env_changed`, `config`, `validation`, `ignored`, `source_revision`. `mlarena.make_bundle(directory)` builds the same archive.
 - Config: `client.config_fields()`, `client.config_schema()`, `client.export_config(challenge_id, path=None)`.
@@ -2620,7 +2657,7 @@ limited. Compute is paid from the owner's credits (`credits()`).
 - Changing a started challenge's scoring: `client.scoring_update(challenge_id)` (what a stop leaves in flight, what a re-score takes), `client.cancel_runs_in_flight(challenge_id)` (stopped or ended: cancels the pending runs and the lost running ones), `client.clean_redeploy_all(challenge_id, dry_run=True)` (the counts only).
 - Archive and delete: `client.archive_challenge(challenge_id)` / `unarchive_challenge(challenge_id)` (a stopped or ended challenge of yours; it stops counting in `workspace()["quotas"]`), `client.challenge_deletion(challenge_id)` (what a delete would remove and what blocks it) and `client.delete_challenge(challenge_id)` (your own draft with no submission but the benchmark, no team, no run on its way and no lesson naming it in a directive: the 409 lists those `lessons`; a course challenge's module goes with it when it then holds nothing, `module_deleted`).
 - Follow: `client.challenge_overview(challenge_id)` (`challenge`, the challenge's reference with the participant count in `statistics`, and `counters`: teams, submissions created in the last 7 days with the per-day series, deploy-failed submissions by owner, the last submission), `client.challenge_deploy_failures(challenge_id)` (the deploy-failed submissions grouped by `failure_owner` and `error_type`, each group with its count, a message head and up to 20 submission ids). A course challenge's course is `challenge(id)["course_id"]`.
-- Participants: `client.creator_runs(challenge_id, offset=0, limit=30)` (one page of the runs, newest first, with the env's diagnostics and `total`), `client.creator_submissions(challenge_id)` (a course challenge's submissions are its class's: no course filter), `client.clean_redeploy_submission(challenge_id, submission_id)`, `client.clean_redeploy_all(challenge_id)`, `client.soft_delete_submission(challenge_id, submission_id)`.
+- Participants: `client.creator_runs(challenge_id, offset=0, limit=30)` (one page of the runs, newest first, with the env's diagnostics and `total`), `client.add_challenge_match(challenge_id, submission_ids)` (a run of the submissions you pick, one per seat; any board, no quota, charged to the owner), `client.creator_submissions(challenge_id)` (a course challenge's submissions are its class's: no course filter), `client.clean_redeploy_submission(challenge_id, submission_id)`, `client.clean_redeploy_all(challenge_id)`, `client.soft_delete_submission(challenge_id, submission_id)`.
 - Assistants: `client.challenge_assistants(challenge_id)`, `client.add_challenge_assistant(challenge_id, username)`, `client.remove_challenge_assistant(challenge_id, user_id)`.
 
 ### Chat challenges (user scope; staff methods need author scope)

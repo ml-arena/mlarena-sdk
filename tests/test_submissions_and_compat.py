@@ -2085,3 +2085,39 @@ def test_challenge_by_slug_raises_on_404():
     c, _ = make_client(lambda *_: (404, {"error": "Not found"}))
     with pytest.raises(ChallengeNotFoundError):
         c.challenge_by_slug("no-such-board")
+
+
+# --------------------------------------------------------------------------- #
+# Added matches (4.34.0)
+# --------------------------------------------------------------------------- #
+
+ADDED_RUN = {"simulation_result_id": 51, "job_status": "pending",
+             "added_by": "participant", "submission_results": []}
+
+
+def test_add_match_posts_the_opponents_and_returns_the_queued_run():
+    c, rec = make_client(lambda *_: (201, ADDED_RUN))
+    assert c.add_match(4, 11, [12, 13]) == ADDED_RUN
+    assert (rec.last["method"], rec.last["path"]) == ("POST", "/submissions/challenge/4/11/runs")
+    assert rec.last["json"] == {"opponent_ids": [12, 13]}
+
+
+def test_add_match_refusals_keep_the_servers_sentence():
+    sentence = "Daily deployment limit (2) reached: an added match uses one deploy."
+    c, _ = make_client(lambda *_: (409, {"error": sentence}))
+    with pytest.raises(SubmissionError) as info:
+        c.add_match(4, 11, [12])
+    assert info.value.status_code == 409
+    assert sentence in str(info.value)
+    assert "add_match failed" in str(info.value)
+
+    c, _ = make_client(lambda *_: (404, {"error": "Submission not found"}))
+    with pytest.raises(SubmissionNotFoundError):
+        c.add_match(4, 11, [12])
+
+
+def test_submission_deploy_status_serves_can_add_match_as_given():
+    info = {"deployment_limits": {"can_deploy": True},
+            "active_submission_limits": {}, "can_add_match": False}
+    c, _ = make_client(lambda *_: (200, info))
+    assert c.submission_deploy_status(4, 11)["can_add_match"] is False

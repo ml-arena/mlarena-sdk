@@ -1506,6 +1506,9 @@ class MLArenaClient:
                         metrics: list[dict] | None = None,
                         window_days: int | None | _Unset = _UNSET,
                         is_stop_after_deployment: bool | None = None,
+                        matchmaking_interval_minutes: int | None = None,
+                        matchmaking_max_runs: int | None = None,
+                        added_matches_enabled: bool | None = None,
                         deployment_nb_constraint_run: int | None = None,
                         deployment_nb_initial_score_run: int | None = None,
                         episode_budget_brackets: list | None = None,
@@ -1553,8 +1556,9 @@ class MLArenaClient:
         `env.py` takes the scoring over. Once
         the challenge has started only the fields that cannot rescore an
         existing run still apply — the presentation fields of `metrics`
-        (`label`, `unit`, `precision`, `format`, `visible`) and
-        `is_stop_after_deployment`; everything
+        (`label`, `unit`, `precision`, `format`, `visible`),
+        `is_stop_after_deployment`, `matchmaking_interval_minutes`,
+        `matchmaking_max_runs` and `added_matches_enabled`; everything
         else is rejected with 400 until the challenge is stopped.
 
         SDK 4.0.0 removed the keywords `metric`, `metric2`, `is_elo_score`,
@@ -1574,8 +1578,9 @@ class MLArenaClient:
         `agg: "rating"`),
         `episode_budget_brackets`, `run_limits`, `agent_containers`
         (the agent_* sizing, is_stop_after_deployment,
+        matchmaking_interval_minutes, matchmaking_max_runs,
         render_delay_second: a file challenge has neither), `multi_agent`
-        (number_of_agents) and `exercises` (time_limit_sec, memory_limit_mb,
+        (number_of_agents, added_matches_enabled) and `exercises` (time_limit_sec, memory_limit_mb,
         max_concurrent_attempts, max_attempts_per_minute). The others apply to every kind, the runtime
         included (machine_id, the env_* sizing).
 
@@ -1629,8 +1634,21 @@ class MLArenaClient:
                 agent runs only its deployment runs and is never matched
                 again, which pins an ELO leaderboard to its bootstrap ratings
                 forever. Set False to let the matchmaker keep pairing agents
-                (~10 matches per challenge every 2h). Editable on a running
-                challenge. Code challenges only: a file is scored once.
+                in rounds (`matchmaking_interval_minutes`,
+                `matchmaking_max_runs`). Editable on a running challenge.
+                Code challenges only: a file is scored once.
+            matchmaking_interval_minutes: minutes between two rounds of
+                scored runs on the platform's schedule, 60..1440 (default
+                120). Read while `is_stop_after_deployment` is False.
+                Editable on a running challenge.
+            matchmaking_max_runs: the most runs one round starts, 1..100
+                (default 10). Read while `is_stop_after_deployment` is False.
+                Editable on a running challenge.
+            added_matches_enabled: whether participants may add matches
+                (`add_match`; default True). Each added match uses one of
+                the participant's daily deploys. Read on a board ranked by
+                rating only; the staff's `add_challenge_match` ignores it.
+                Editable on a running challenge.
             deployment_nb_constraint_run, deployment_nb_initial_score_run:
                 the unscored check runs, then the scored runs, of each
                 deploy. A new code challenge has 2 and 10, a new file
@@ -1645,9 +1663,9 @@ class MLArenaClient:
                 descending under "asc"; n_episodes non-decreasing; max 100
                 episodes per bracket. A single pair is a fixed budget.
 
-        The Elo parameters of a rated board (K factor, scale, pairing
-        weights, initial rating and variance) are platform constants: the
-        `elo_*` keywords left in SDK 4.12.0.
+        The Elo parameters of a rated board (the update rule, scale,
+        pairing weights, initial rating and variance) are platform
+        constants: the `elo_*` keywords left in SDK 4.12.0.
 
         Run budgets (author keys; strictly positive; frozen while the
         challenge runs):
@@ -1737,6 +1755,9 @@ class MLArenaClient:
             "required_files": required_files,
             "metrics": metrics,
             "is_stop_after_deployment": is_stop_after_deployment,
+            "matchmaking_interval_minutes": matchmaking_interval_minutes,
+            "matchmaking_max_runs": matchmaking_max_runs,
+            "added_matches_enabled": added_matches_enabled,
             "deployment_nb_constraint_run": deployment_nb_constraint_run,
             "deployment_nb_initial_score_run": deployment_nb_initial_score_run,
             "episode_budget_brackets": episode_budget_brackets,
@@ -3002,10 +3023,47 @@ class MLArenaClient:
         submission status and the admin runs page serve, but served to the
         challenge's staff with the environment's error, its stdout and every agent's row
         inline. Includes benchmark tests, deployment games and participant runs.
+        A run's `added_by` says who added it outside the platform's schedule:
+        `"participant"` (`add_match`), `"staff"` (`add_challenge_match`), None
+        for a run the platform scheduled (a deploy's, a round's, a benchmark
+        test).
         """
         return self._creator_get(
             challenge_id, "/runs", "creator_runs",
             params={"offset": offset, "limit": limit},
+        )
+
+    def add_challenge_match(self, challenge_id: int,
+                            submission_ids: list[int]) -> dict:
+        """Add a match as the challenge's staff: one scored run of the
+        submissions you pick.
+
+        Mirrors `POST /api/creator_challenge/challenge/{id}/runs`
+        (`runs.py`). `submission_ids` holds one submission id per seat of a
+        run (`number_of_agents`), in seat order, each once: active
+        submissions of the challenge, not its benchmark. Any board, rated or
+        not, whatever `added_matches_enabled` says (that switch is the
+        participants'); it spends no one's daily deploy quota and is charged
+        to the challenge's owner as an author run. Returns the queued run
+        (201) as `creator_runs()` lists it, with `added_by == "staff"`.
+
+        Refusals, in the order the server checks them: `NotFoundError`
+        (404) when you are not the challenge's staff; then `MLArenaError`
+        with `status_code` and `body`: 409 unless it is started, seats two
+        submissions or more and has no data feed; 400 for the count or a
+        repeated id; 409 with `reason` `out_of_credits` (the owner has no
+        credits) or `folder_over_cap`; 409 when the challenge cannot run on
+        its machine (`body["details"]` lists why); 409 when a seat is not
+        an active submission of the challenge.
+
+        Requires an `author`-scope token and the challenge's staff (its
+        owner, an assistant — a course challenge's: the course's owner and
+        assistants —, an admin).
+        """
+        return self._json_call(
+            "POST", f"/creator_challenge/challenge/{challenge_id}/runs",
+            json_body={"submission_ids": submission_ids},
+            ok=(201,), error_label="add_challenge_match",
         )
 
     def creator_submissions(self, challenge_id: int) -> dict:
@@ -3451,6 +3509,12 @@ class MLArenaClient:
           team's) submissions on this challenge that are active *or*
           deploying (`deploy_queue` / `deploy_run`): a deploy in flight
           already holds one of the slots.
+        - `can_add_match` — whether `add_match` would take a match of this
+          submission now, the daily quota aside (that one is
+          `deployment_limits["can_deploy"]`): the challenge is started, seats
+          two submissions or more per run, has no data feed, is ranked by
+          rating and leaves added matches on; the submission is active and
+          is not the benchmark.
 
         The latest attempt is the submission's own:
         `submission(submission_id)["latest_deploy"]` (4.6.0 moved it there).
@@ -3467,6 +3531,49 @@ class MLArenaClient:
             # `raise_for_status()` used to end this call, which threw away the
             # server's reason with the body.
             raise _failed(SubmissionError, "submission_deploy_status", resp)
+        return resp.json()
+
+    def add_match(self, challenge_id: int, submission_id: int,
+                  opponent_ids: list[int]) -> dict:
+        """Add a match: one scored run of your submission against the
+        opponents you pick.
+
+        Mirrors `POST /api/submissions/challenge/{cid}/{sid}/runs`
+        (`deploy.py`). `opponent_ids` holds one submission id per other seat
+        of a run (`number_of_agents - 1`), each once and never
+        `submission_id`: any active submission of the challenge but its
+        benchmark, whoever owns it (your other submissions and your
+        teammates' included; `leaderboard(cid, aggregate="submission")`
+        lists them). The match is scored and rated like any run of the
+        challenge and spends one deploy of your daily quota
+        (`submission_deploy_status()["deployment_limits"]`, shared with
+        `deploy_submission`). Returns the queued run (201), the
+        `RunResult` of `submission_runs()`, with `added_by ==
+        "participant"`; it waits in the queue like a deploy's runs, also
+        while the challenge is on hold.
+
+        Refusals, in the order the server checks them:
+        `SubmissionNotFoundError` for a submission that is not yours;
+        `SubmissionError` 409 when the challenge takes no added match (not
+        started, one seat per run, a data feed, a board not ranked by
+        rating, added matches turned off: `submission_deploy_status()
+        ["can_add_match"]` is False); 400 for the opponents' count, a
+        repeated id or your own submission among them; 409 with
+        `reason == "folder_over_cap"`; 409 on the daily deploy quota; 409
+        when your submission is not active or is the benchmark; 409 when an
+        opponent is not an active submission of the challenge.
+        `EnrollmentRequiredError` on a course challenge whose course you are
+        not enrolled in.
+        """
+        resp = self._request("POST",
+            self._url(f"/submissions/challenge/{challenge_id}/{submission_id}/runs"),
+            headers=self._headers(json_body=True),
+            json={"opponent_ids": opponent_ids},
+            timeout=30,
+        )
+        self._handle_response(resp, not_found=SubmissionNotFoundError)
+        if resp.status_code != 201:
+            raise _failed(SubmissionError, "add_match", resp)
         return resp.json()
 
     def delete_submission(self, challenge_id: int, submission_id: int) -> dict:
@@ -3887,7 +3994,10 @@ class MLArenaClient:
           for the challenge's staff; None for anyone else and for a run
           that was not charged),
           `job_retry_count`, `simulation_result_id`, `submission_deploy_id`
-          (the attempt that queued it), `created_at_ts`,
+          (the attempt that queued it), `added_by` (who added the run
+          outside the platform's schedule: `participant` from `add_match`,
+          `staff` from `add_challenge_match`, None for a run the platform
+          scheduled), `created_at_ts`,
           `is_test`, `is_deployment`,
           `env_nb_steps`, the env's `step_time_*_sec` / `env_metric_*`
           columns and, when the challenge's own code is why the run ended,

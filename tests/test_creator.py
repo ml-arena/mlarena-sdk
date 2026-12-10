@@ -1043,6 +1043,48 @@ def test_a_credits_refusal_carries_its_reason():
             raise AssertionError("a 409 must raise")
 
 
+
+# --------------------------------------------------------------------------- #
+# Added matches and the matchmaking schedule (4.34.0)
+# --------------------------------------------------------------------------- #
+
+def test_add_challenge_match_posts_the_seats_and_returns_the_queued_run():
+    run = {"simulation_result_id": 52, "added_by": "staff", "submission_results": []}
+    c, rec = make_client(lambda *_: (201, run))
+    _expect(c.add_challenge_match(7, [21, 22, 23]) == run, "the run is returned")
+    _expect((rec.last["method"], rec.last["path"], rec.last["json"])
+            == ("POST", CREATOR + "/runs", {"submission_ids": [21, 22, 23]}), rec.last)
+
+
+def test_add_challenge_match_refusal_carries_the_body():
+    body = {"error": "The owner has no credits left.", "reason": "out_of_credits"}
+    c, _ = make_client(lambda *_: (409, body))
+    try:
+        c.add_challenge_match(7, [21, 22])
+    except MLArenaError as exc:
+        _expect(exc.status_code == 409, exc.status_code)
+        _expect(exc.body["reason"] == "out_of_credits", exc.body)
+        _expect("add_challenge_match failed" in str(exc), str(exc))
+    else:
+        raise AssertionError("a 409 must raise")
+
+
+def test_update_settings_sends_the_matchmaking_keys():
+    """The schedule of the rounds and the participants' switch are config
+    keys under their column names; False is sent, None is not."""
+    c, rec = make_client(lambda *_: (200, {"configuration": {}, "evaluation": {}}))
+    c.update_settings(7, matchmaking_interval_minutes=60, matchmaking_max_runs=30,
+                      added_matches_enabled=False)
+    _expect(rec.last["path"] == CREATOR + "/settings", rec.last["path"])
+    _expect(rec.last["json"] == {
+        "matchmaking_interval_minutes": 60,
+        "matchmaking_max_runs": 30,
+        "added_matches_enabled": False,
+    }, rec.last["json"])
+    c.update_settings(7, matchmaking_max_runs=5, added_matches_enabled=None)
+    _expect(rec.last["json"] == {"matchmaking_max_runs": 5}, rec.last["json"])
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_") and callable(v)]
