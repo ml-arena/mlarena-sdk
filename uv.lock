@@ -11,6 +11,10 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 
+[options]
+exclude-newer = "2026-12-03T20:05:08.258498Z"
+exclude-newer-span = "P7D"
+
 [[package]]
 name = "certifi"
 version = "2026.5.20"
@@ -150,7 +154,7 @@ wheels = [
 
 [[package]]
 name = "mlarena-sdk"
-version = "4.34.0"
+version = "4.35.0"
 source = { editable = "." }
 dependencies = [
     { name = "pyyaml" },

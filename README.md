@@ -61,6 +61,70 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.35.0 — what is left to do, and where your code failed
+
+- **`my_todo()`**: every progress cell of yours still to do across your
+  courses (not archived), `{items: [{course: {id, slug, name}, cell}],
+  total}` (`GET /api/academic_courses/me/todo`): past due first, then the
+  earliest due, the undated last.
+- **A progress cell's `past_due` and `due_soon`** (`my_progress()`, a
+  teacher's `course_progress()`, `challenge()["my_progress"]`): not
+  achieved and its due date passed; still to do and due within 7 days.
+  `list_courses()`'s `next_due` carries the two as well.
+- **`chat_challenge()["my_progress"]`**: your progress cell on a course chat
+  challenge, the one `challenge()` serves; None on an open challenge.
+- **`my_submissions()["course_cells"]`**: your progress cell on each course
+  challenge the listing holds.
+- **`user_profile()["participations"]`**: the public open challenges the
+  user ranks on, `{challenge, rank, total, score, metric}`, running first,
+  then by rank. A course challenge is never listed.
+- **`creator_challenge()["student_view"]`**: what the course's students see
+  of the challenge (`hidden`, `not_open`, `open`, `closed`; None on an open
+  challenge). `start_recommendations` adds `module_hidden`: a course
+  challenge in no module, or in an unpublished one.
+- **A deploy attempt's `failure_kind`, `failure_file`, `failure_line`,
+  `failure_summary`** (`submission()["latest_deploy"]`,
+  `submission_deploys()`): how your own code failed (`code_error`,
+  `timeout`, `oom_killed`, `crash`), the last frame of yours in the
+  traceback (`agent.py`, 20) and the exception line. `failure_message` no
+  longer starts with the kind ("Code error: ", "Timeout: ", "Out of
+  memory: ", "Crash: "), and its traceback keeps only your own frames.
+- `course_catalog()` lists the latest start first and the undated courses
+  last, the newest id first on a tie.
+- `config_fields()`: `max_upload_files` is a code challenge's only (a file
+  challenge scores one file); `update_settings(max_upload_files=…)` on a
+  file challenge is refused. The exercise set kind's label is "Exercise set".
+- **Renamed: `challenges_passed` is now `challenges_achieved`** (a course's
+  `progress` in `list_courses()`, `my_progress()["content"]`, a student's
+  `content` in `course_progress()`): the cells passed, or scored on a
+  challenge with no pass bar. The SDK returns the served dicts, so the old
+  key is gone with no alias: read `challenges_achieved`.
+- **The kind labels are nouns** (`kind_label`): `"Python agent"`,
+  `"File submission"` (was "Upload a file"), `"AI chat"` (was "Chat with an
+  AI agent"), `"Exercise set"`.
+- **`export_course_grades_csv()`**: a cell with no score says the console's
+  words, `Not handed in`, `Scoring…`, `Last hand-in failed` (were `Not
+  submitted`, `Scoring`, `Failed`).
+- **`credit_usage()`**: each `course` and `challenge` row has its own
+  `unattended_amount`, the part of its `amount` no participant caused
+  (scheduled runs; a chat's agent or an exercise set's checker kept on 30
+  min after its last use), as the totals have.
+- **`challenge()`**: `module` (`{id, slug, title, layout}`), the module a
+  course challenge sits in, None for an open challenge; its `layout`
+  (`simple` | `advanced`) and the course's `show_module_headings` are the
+  course page's own (`course_landing()`). `copied_from_challenge_id`
+  and `copied_from_challenge` are served to the challenge's staff only (None
+  for anyone else), and a course challenge's `tags` are its staff's (empty
+  for its students and any other reader); an open challenge's tags are
+  everyone's.
+- **A challenge ranked by rating has no pass bar.** `update_course_challenge(
+  …, pass_threshold=<value>)`, `add_course_challenge(copy_from_challenge_id=…,
+  pass_threshold=<value>)` and a `course.yaml` entry with a bar answer 400
+  on it; `update_settings(metrics=…)` that ranks a course challenge with a
+  bar by rating answers 400 ("Remove the pass bar first"). A copy of a rated
+  challenge has no bar. Your progress cell on it is `passed` once your
+  submission is active on its board, rated by a match yet or not.
+
 ## 4.34.0 — added matches; the rounds of a board kept running
 
 - **`add_match(challenge_id, submission_id, opponent_ids)`**: a participant

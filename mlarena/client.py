@@ -675,8 +675,8 @@ class MLArenaClient:
         ``statistics`` (``running_submissions`` and
         ``unique_participants``: a team counts once, a user in no team
         once), ``kernel_version`` and ``kind_label`` (the kind and
-        its one label, ``"Python agent"`` | ``"Upload a file"`` |
-        ``"Chat with an AI agent"`` | ``"Exercises"``; None without a
+        its one label, ``"Python agent"`` | ``"File submission"`` |
+        ``"AI chat"`` | ``"Exercise set"``; None without a
         configuration), ``owner_username`` / ``owner_avatar_key`` (its
         organizer), ``organization`` (``{id, slug, name, has_logo}`` of the
         organization an admin attached, or None; ``organization(slug)``
@@ -743,11 +743,18 @@ class MLArenaClient:
         `agent_memory_limit`, `gpu_memory_limit` and `has_gpu`.
 
         Where it sits: `course_id`, `module_id` and `pass_threshold` (the
-        course's bar on its score, None = no bar), all None for an
-        open challenge; `course` is the course a course challenge belongs to
-        (`{id, slug, name, visibility, single_challenge_id,
-        example_listed_at_ts, enrollment_state, is_enrolled, open_join_code}`,
-        None for an open challenge): what a reader who is not enrolled needs to
+        course's bar on its score, None = no bar, and always None on a
+        challenge ranked by rating), all None for an
+        open challenge; `module` (`{id, slug, title, layout}`) is its module
+        in its course, None for an open challenge; its `layout` (`simple` |
+        `advanced`) is the one `course_landing()` serves for it (a `simple`
+        module is drawn as its one challenge). `course` is the course a course
+        challenge belongs to (`{id, slug, name, visibility,
+        single_challenge_id, example_listed_at_ts, enrollment_state,
+        is_enrolled, open_join_code, edited_in, show_module_headings}`, None
+        for an open challenge; `show_module_headings` is whether the course's
+        pages name its modules, as `course_landing()` serves it, from the
+        modules served to you): what a reader who is not enrolled needs to
         enroll (`enroll_in_course(open_join_code)`). `open_join_code` is set
         only when anyone may enroll: a public course whose `enrollment_state`
         is `open` (`open` | `archived` | `ended`); None for a private course,
@@ -759,10 +766,13 @@ class MLArenaClient:
         on a course challenge the course's owner) and `organization`
         (`{id, slug, name, has_logo}`, or None): an open challenge shows the
         one an admin attached to it, a course challenge its course's.
-        `copied_from_challenge_id` is the challenge it was copied from (None
-        when it was not); `copied_from_challenge` (`{id, name, slug}`) names
-        that source when it is a public open challenge ("Based on
-        the challenge X"), None otherwise.
+        `copied_from_challenge_id` is the challenge it was copied from, served
+        to its staff only (`can_edit`): None when it was not copied, and for
+        anyone else; `copied_from_challenge` (`{id, name, slug}`) names that
+        source to them when it is a public open challenge ("Based on the
+        challenge X"), None otherwise. `tags`: an open challenge's for
+        everyone, a course challenge's for its staff only (empty for anyone
+        else, its students included).
 
         You on it: `role` (`"owner"`, `"assistant"` or None; an admin who is
         neither reads None), `can_edit` (you may open its workspace: its
@@ -780,7 +790,7 @@ class MLArenaClient:
         copy methods answer 404).
 
         `kind_label` is the kind's one label (`"Python agent"` |
-        `"Upload a file"` | `"Chat with an AI agent"` | `"Exercises"`).
+        `"File submission"` | `"AI chat"` | `"Exercise set"`).
         `agent_template` (the code
         a participant starts `agent.py` from) is served for code challenges
         only, None for a file or chat challenge. `submission_layout` is the
@@ -1075,7 +1085,11 @@ class MLArenaClient:
         only while that module is published; both None for a challenge in no
         module) and `due_at_ts` is by when students must hand it in (its
         `end_date_ts`, else the course's `end_date` at 23:59:59 UTC, else
-        None); all three are None on an open challenge. `on_hold` is True
+        None); all three are None on an open challenge. `student_view` is
+        what the course's students see of it now, the value the course's
+        Content rows serve: `hidden` (no module, or its module unpublished),
+        `not_open` (a draft), `open` (it takes submissions) or `closed`;
+        None on an open challenge. `on_hold` is True
         while the challenge is paused
         because its owner's credits for its machine are used up (its queued
         runs wait, its chat or exercise pod is stopped, Start and test runs
@@ -1146,8 +1160,10 @@ class MLArenaClient:
         the same way, what participants would miss if it started now — advice
         `start_challenge` never checks: `description_missing` (no card
         blurb), `overview_missing` (no overview, or only whitespace),
-        `cover_missing` (no cover image); `[]` when nothing is missing, None
-        while started. `running_editable_fields` names
+        `cover_missing` (no cover image), `module_hidden` (a course
+        challenge in no module, or in an unpublished one: no student sees
+        it; publish the module, or place the challenge in one, in the
+        course's Content); `[]` when nothing is missing, None while started. `running_editable_fields` names
         what stays editable once started, for you and this kind (among
         `description`, `is_public`, `metrics`, a code challenge's
         `is_stop_after_deployment` and `render_delay_second`, the upload and
@@ -1574,6 +1590,12 @@ class MLArenaClient:
         `is_stop_after_deployment`, `matchmaking_interval_minutes`,
         `matchmaking_max_runs` and `added_matches_enabled`; everything
         else is rejected with 400 until the challenge is stopped.
+
+        A challenge ranked by rating (a ranking descriptor with `agg`
+        "rating") has no pass bar: on a course challenge that has one,
+        `metrics` ranking by rating is a 400 ("Remove the pass bar first: a
+        challenge ranked by rating has no pass bar."); remove it with
+        `update_course_challenge(module_id, id, pass_threshold=None)`.
 
         SDK 4.0.0 removed the keywords `metric`, `metric2`, `is_elo_score`,
         `metric_order`, `frontend_precision` and `metrics_schema`: passing
@@ -3904,7 +3926,8 @@ class MLArenaClient:
         - `latest_deploy` — the newest attempt (`submission_deploys()` row:
           `id`, `created_at_ts`, `status` — `queued` | `running` |
           `succeeded` | `failed` | `cancelled` —, `finished_at_ts`,
-          `failure_message`, `failure_owner`, `initiated_by`), None before the
+          `failure_message`, `failure_owner`, `failure_kind`, `failure_file`,
+          `failure_line`, `failure_summary`, `initiated_by`), None before the
           first deploy. `initiated_by` says who started it: `participant`
           (you, `deploy_submission`), `staff` (the challenge staff's
           `clean_redeploy_submission`) or `operator`; only `participant`
@@ -3916,7 +3939,14 @@ class MLArenaClient:
           then whose move it is: a `challenge` verdict ends "Your submission
           did not fail: the challenge has to be fixed before a new deploy can
           pass.", a `platform` one "Your submission did not fail: deploy
-          again."
+          again." When your own run decided it, `failure_kind` says how your
+          code failed (`code_error` | `timeout` | `oom_killed` | `crash`),
+          `failure_file` / `failure_line` where (the last traceback frame in
+          your submission's folder, relative to it, e.g. `agent.py`, 20;
+          None when the traceback never reached your code) and
+          `failure_summary` the exception line; `failure_message` is then
+          the error with its traceback trimmed to your own frames (no kind
+          prefix since 4.35.0). All four are None on any other attempt.
         - `queue_info` — `queue_position`, `queue_total`, `created_at_ts`,
           `in_queue_for_second`; all-null when nothing is queued. Also why
           the runs wait: `challenge_updating` / `challenge_updating_message`
@@ -3933,7 +3963,8 @@ class MLArenaClient:
           `job_error_type`, `env_error_type`, `agent_error_type`,
           `agent_error_message`), else None.
 
-        `last_status_message`, `latest_deploy.failure_message` and
+        `last_status_message`, `latest_deploy.failure_message` (with
+        `failure_file`, `failure_line`, `failure_summary`) and
         `latest_run_failure.agent_error_message` quote the agent's own
         traceback: they are None for a `public` reader.
         """
@@ -4084,7 +4115,8 @@ class MLArenaClient:
         Mirrors `GET /api/submissions/submission/{sid}/deploys` (`read.py`).
         Returns `{"deploys": [...]}`, each row the `latest_deploy` shape of
         `submission()` (`id`, `created_at_ts`, `status`, `finished_at_ts`,
-        `failure_message`, `failure_owner`, `initiated_by`). An attempt's runs are
+        `failure_message`, `failure_owner`, `failure_kind`, `failure_file`,
+        `failure_line`, `failure_summary`, `initiated_by`). An attempt's runs are
         `submission_runs(submission_id, deploy_id=row["id"])`.
         """
         resp = self._request("GET",
@@ -4133,6 +4165,11 @@ class MLArenaClient:
         the value `leaderboard()` serves for it (None while unscored), and
         `metric` the challenge's ranking MetricSpec (`label`, `order`,
         `format`, `precision`: how to read `score`; None without one).
+        `course_cells` is your own progress cell (the `my_progress()` cell:
+        `status`, `due_at_ts`, `todo`, `past_due`, `due_soon`, …) on each
+        course challenge the listing holds, by challenge id: by when it is
+        due and your result against the course. A challenge of a course you
+        are not enrolled in, or that the course does not assign, has none.
         """
         params: dict = {}
         if challenge_id is not None:
@@ -4927,7 +4964,12 @@ class MLArenaClient:
         name; read one with `organization(slug)`), `organized_challenges` (the started
         or ended open challenges they own, as `challenges()` rows: running
         first, then the most recently ended) and `taught_courses` (the courses
-        they own that the course catalog lists, as `course_catalog()` cards).
+        they own that the course catalog lists, as `course_catalog()` cards)
+        and `participations` (the public open challenges, started or ended,
+        whose leaderboard holds their row or their team's: `challenge` as a
+        `challenges()` row, `rank`, `total` (rows on the board), `score` and
+        `metric` (the board's MetricSpec); running first, then by rank; a
+        course challenge is never listed).
         Never the email, the student identity or the linked GitHub account.
 
         A 404 — a name no active account holds — raises `NotFoundError`.
@@ -5027,7 +5069,11 @@ class MLArenaClient:
         `challenge()`'s: the course of a course challenge (None for an open
         challenge) and the sentence to show while the challenge is paused
         (None otherwise). `charter_accepted_at_ts` is when you accepted the
-        charter, None until your first conversation.
+        charter, None until your first conversation. `my_progress` is
+        `challenge()["my_progress"]`: your own progress cell on a course
+        challenge (by when it is due, your result against the course,
+        `past_due`, `due_soon`), None on an open challenge or when you are
+        not enrolled in its course.
 
         Raises `ChallengeNotFoundError` when the challenge is not a chat
         challenge or is hidden from you.
@@ -6004,7 +6050,10 @@ class MLArenaClient:
         largest amount first, keyed by `group_by` (`course_id` +
         `course_name`; `challenge_id`, `challenge_name`, `course_id`,
         `course_name`, `machine_name` (the machine it runs on now); or
-        `kind`) with their `amount` and `seconds`. A null
+        `kind`) with their `amount` and `seconds`; a course or challenge row
+        also has its own `unattended_amount` (the part of its `amount` no
+        participant caused: the checker of a chat or an exercise set stays
+        on 30 min after its last use). A null
         id groups what belongs to no course or to a deleted
         challenge or course. Writes nothing.
         """
@@ -6162,11 +6211,11 @@ class MLArenaClient:
         enrolled row also carries the caller's `progress`, `next_lesson`,
         `progress_state`, `last_active_at_ts` and `next_due` (None on the
         others): `progress` is `my_progress()`'s `content` (lessons
-        `completed` / `total` / `pct`, and `challenges_passed` /
+        `completed` / `total` / `pct`, and `challenges_achieved` /
         `challenges_total` / `challenges_todo`), `progress_state` its
         `progress_state`.
         `next_due` is your next hand-in in the course,
-        `{challenge, due_at_ts, status}`: the earliest-due of your progress
+        `{challenge, due_at_ts, status, past_due, due_soon}`: the earliest-due of your progress
         cells still `todo` (the cell `my_progress()` serves), an overdue one
         first, ties in course order; None when no cell with a due date is
         still to do.
@@ -6193,8 +6242,10 @@ class MLArenaClient:
         """List public courses (search / paginate). Public read.
 
         Mirrors `GET /api/academic_courses/catalog`. Returns
-        `{courses, total, limit, offset}` — only public courses appear.
-        `search` matches name + description. A card carries the course's
+        `{courses, total, limit, offset}` — only public courses appear,
+        the latest start first, a course with no start date after every
+        dated one, the newest id first on a tie (pages neither repeat nor
+        skip a course). `search` matches name + description. A card carries the course's
         owner (`owner_username`, `owner_avatar_key`), its `organization`
         (`{id, slug, name, has_logo}`, or None), `has_cover`
         (fetch the image with `course_cover(card["id"])`),
@@ -6369,8 +6420,8 @@ class MLArenaClient:
         Mirrors `GET /api/academic_courses/{course_id}/progress/me`. Requires
         enrollment (or manage rights). `content` counts the published
         lessons (`completed`, `total`, `pct`) and the challenge cells
-        listed (`challenges_total`), achieved (`challenges_passed`:
-        `passed`, or `submitted` on a challenge with no bar) and left to do
+        listed (`challenges_total`), achieved (`challenges_achieved`:
+        passed, or scored on a challenge with no pass bar) and left to do
         (`challenges_todo`: the cells whose `todo` is True).
         `progress_state` is `not_started`,
         `in_progress` (a lesson opened, the course not done) or `done` (every
@@ -6389,16 +6440,42 @@ class MLArenaClient:
         team submission without a score is `not_submitted`) or `failed`;
         with a score, `passed` /
         `below_bar` against the course's bar, or `submitted` when the
-        challenge has no bar. `due_at_ts` is by when it is due (its
+        challenge has no bar. A challenge ranked by rating has no bar: you
+        pass it once your submission is active on its board, rated by a match
+        yet or not (`passed`, its `passed` None). `due_at_ts` is by when it is due (its
         `end_date_ts`, else the course's `end_date` at 23:59:59 UTC, else
         None), `todo` whether it is still yours to do (`status`
         `not_submitted`, `scoring`, `failed` or `below_bar` on a challenge
         that still takes submissions — started, its end not passed —,
         overdue included) and `team_name` names your team on it (else None).
+        `past_due` is True when you have not achieved it and its due date
+        passed; `due_soon` when it is still `todo` and due within 7 days
+        (never both). Every cell the platform serves carries the two
+        (`challenge()["my_progress"]`, `chat_challenge()["my_progress"]`,
+        `my_submissions()["course_cells"]`, `my_todo()`, a teacher's
+        `course_progress()`).
         """
         return self._json_call(
             "GET", f"/academic_courses/{course_id}/progress/me",
             error_label="my_progress",
+        )
+
+    def my_todo(self) -> dict:
+        """What is left for you to do, across your courses.
+
+        Mirrors `GET /api/academic_courses/me/todo` (signed in). Returns
+        `{items, total}`: every progress cell of yours still `todo` (the
+        `my_progress()` cell) in each course you are enrolled in that is not
+        archived, each item `{course: {id, slug, name}, cell}`. The cells
+        `past_due` come first, then by `due_at_ts` (earliest first), the
+        ones with no due date last; course id, then challenge id, break a
+        tie. The whole list; `total` is its length. For one course, the
+        number of items is `list_courses(enrolled=True)`'s
+        `progress["challenges_todo"]`.
+        """
+        return self._json_call(
+            "GET", "/academic_courses/me/todo",
+            error_label="my_todo",
         )
 
     # ---- Course authoring: modules (author scope) ---------------------------
@@ -6466,7 +6543,9 @@ class MLArenaClient:
         student validates the challenge when their best leaderboard value
         meets it in the direction the challenge ranks, `>=` for an `order`
         "desc", `<=` for "asc"; `None` removes the bar; an exercise set's is
-        0 to 100) and `module_id` (a module of the same course: the
+        0 to 100; a challenge ranked by rating has none, a value is a 400:
+        "This challenge is ranked by rating against classmates, so it has no
+        pass bar.") and `module_id` (a module of the same course: the
         challenge goes after its last challenge; another course's module is
         a 400, since a challenge never leaves its course). 409 when the
         challenge's current module is bundle-managed (its pass bar and its
@@ -6881,7 +6960,8 @@ class MLArenaClient:
         it a new module titled with the challenge's name is added at the end
         of the course. `pass_threshold` left out is 70 for an exercise set
         and no bar otherwise; `None` sends no bar (null); an exercise set's
-        is 0 to 100.
+        is 0 to 100; the copy of a challenge ranked by rating takes none (a
+        value is a 400) and is made with no bar.
 
         Returns `{message, challenge_id, name, slug, course_id, module_id,
         module_created, position, pass_threshold, copied_from_challenge_id,
@@ -7121,7 +7201,7 @@ class MLArenaClient:
         (cells `not_submitted` on the challenges students see: in a module
         visible to students and not a draft; a stopped or ended challenge
         still counts). It also carries `content` with the student's own
-        `challenges_passed` / `challenges_total` / `challenges_todo` (as in
+        `challenges_achieved` / `challenges_total` / `challenges_todo` (as in
         `my_progress`), `progress_state`, `past_due` and `due_soon` (how
         many challenges students see the student is past due on, or due
         within 7 days on) and `inactive_14d`. Each challenge meta carries
@@ -7149,7 +7229,8 @@ class MLArenaClient:
         as a file: one row per enrolled student; lessons completed, then one
         column per challenge or exercise set of the course (entries hidden
         from students included, headed `<name> (hidden)`) holding the score,
-        or `Not submitted` / `Scoring` / `Failed`; a `passed` column per
+        or the status in the console's words, `Not handed in` / `Scoring…` /
+        `Last hand-in failed`; a `passed` column per
         challenge with a pass bar, `solved` and `attempted` columns
         (`n/total` exercises) per exercise set, a `team` column per challenge
         with teams, and `Passed` (`cleared/total` pass bars). Writes

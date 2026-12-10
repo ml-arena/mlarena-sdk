@@ -456,6 +456,14 @@ def test_course_catalog_params():
     _expect(rec.last["params"] is None, rec.last["params"])
 
 
+def test_my_todo_reads_the_todo_route():
+    body = {"items": [], "total": 0}
+    c, rec = make_client(lambda *_: (200, body))
+    _expect(c.my_todo() == body, "the route's body")
+    _expect((rec.last["method"], rec.last["path"]) == ("GET", "/academic_courses/me/todo"),
+            (rec.last["method"], rec.last["path"]))
+
+
 def test_lesson_path():
     c, rec = make_client(lambda *_: (200, {"body_md": "x", "directives": []}))
     c.lesson("intro", "foundations", "what-is-rl")
