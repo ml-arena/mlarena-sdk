@@ -899,7 +899,7 @@ class MLArenaClient:
         is refused (`PermissionDeniedError`). An account that
         owns and assists nothing gets empty lists and its quotas. Returns
         `{"scope", "challenges", "courses", "attention", "attention_overflow",
-        "quotas"}`; `scope` is `"mine"`: everyone's challenges and courses
+        "attention_overflow_count", "quotas"}`; `scope` is `"mine"`: everyone's challenges and courses
         (`scope=all`) is an admin's listing in the console, which no key
         reads.
 
@@ -948,6 +948,11 @@ class MLArenaClient:
         course's started challenges students see (each due at its
         `end_date_ts`, else the course's `end_date` at 23:59:59 UTC) and that
         challenge's name; both None when nothing is due ahead.
+        `next_due_challenge_id` is that challenge's id, `next_due_handed_in`
+        how many enrolled users handed something in on it (None when nothing
+        is due ahead), `students_past_due_count` how many enrolled users are
+        past due on a challenge students see (`course_progress()`'s
+        `past_due` > 0).
 
         `attention`: what needs you, about the rows you have a relation to;
         each item has a `kind`. Listed first, the credits: `credits_used`
@@ -971,11 +976,17 @@ class MLArenaClient:
         `start_blockers_error`), `course_ending` (a course ending within 7 days
         with `enrolled_without_submission` > 0), `course_challenge_closed`
         (a challenge students see in a course of yours that is still
-        running, not your own, that is `stopped` or `ended`). Items name
-        their object by id (`challenge_id`, `course_id`) and name. At most
-        20 items of each kind are listed, in the rows' order;
-        `attention_overflow` is `{kind: how many more}` (0 when all are
-        there). The rows carry every fact.
+        running, not your own, that is `stopped` or `ended`), and for a
+        course of yours that is running: `course_past_due`
+        (`students_past_due_count` > 0), `course_due_soon` (its next due
+        date within 3 days with `not_handed_in` students, of
+        `enrollment_count`) and `draft_in_visible_module` (one item per
+        course: `draft_count` drafts its enrolled students see as "Not open
+        yet"). Items name their object by id (`challenge_id`, `course_id`)
+        and name. At most 20 items of each kind are listed, most urgent
+        kind first; `attention_overflow` is `{kind: how many more}` (0 when
+        all are there) and `attention_overflow_count` their sum. The rows
+        carry every fact.
 
         `quotas`: `owned_challenge_count` (the challenges you own that are
         not archived; no limit on challenges yet),
@@ -1040,7 +1051,9 @@ class MLArenaClient:
         challenge, the course's owner and assistants), an admin.
 
         Mirrors `GET /api/creator_challenge/challenge/{id}`
-        (`lifecycle.py`, `get_creator_challenge`). Returns the challenge plus
+        (`lifecycle.py`, `get_creator_challenge`). `course` is its course as
+        `challenge(id)["course"]` serves it (None for an open challenge).
+        Returns the challenge plus
         its three sibling rows as three objects, each under its own column
         names: `configuration` (`machine_id` and the runtime sizing, the env
         runtime image, `number_of_agents`, step deadlines, upload limits,
@@ -1171,7 +1184,8 @@ class MLArenaClient:
         fixed: served read-only at the kind's value and refused on every
         write, None = no kind; `"chat"` on `metrics` and `window_days`),
         `running_editable` (still writable once started), `in_file` (may be
-        written in `challenge.toml`) and `help`.
+        written in `challenge.toml`), `help` and `kinds` (the kernel
+        versions that write the key).
         """
         resp = self._request("GET", self._url("/creator_challenge/config_fields"),
                              headers=self._headers(), timeout=30)
@@ -3082,8 +3096,12 @@ class MLArenaClient:
         `created_at_ts`, `last_end_run_ts`, `score` (the ranking value — the
         rating on a rated board), `metrics` (`{key: value}` for every
         declared key), `number_of_runs`, `rank`, `restart_allowed`,
-        `is_benchmark` (True on the challenge's benchmark row) and the
-        status block.
+        `is_benchmark` (True on the challenge's benchmark row),
+        `is_enrolled` (the owner is enrolled in the challenge's course; None
+        for an open challenge) and the status block. `rescorable_submissions`
+        and `rescore_runs_in_flight` are what `clean_redeploy_all` would
+        re-score now and the runs that block it (None for a chat or an
+        exercise set).
         `rank` is the place of the submission's row on the challenge
         leaderboard, one row per participant (the team's or your best active
         submission, as `leaderboard()` ranks it by default); None for a
@@ -3126,7 +3144,9 @@ class MLArenaClient:
         the challenge's course (None for an open challenge), and `passed`,
         how many of them have a progress cell `passed` on it (the grade
         sheet's rule; None without a pass bar, without an evaluation, and
-        for an open challenge). A course challenge's course is
+        for an open challenge); `handed_in`, how many of them handed
+        something in (a cell other than `not_submitted`; None without an
+        evaluation and for an open challenge). A course challenge's course is
         `challenge(id)["course_id"]`: a challenge belongs to one course.
         """
         return self._creator_get(challenge_id, "/overview", "challenge_overview")
@@ -5764,6 +5784,8 @@ class MLArenaClient:
         passed, message}` per exercise (None when the env did not load; a
         check that does not finish in time fails with a timeout message). On
         a started set, `done` is its checker's last load.
+        `self_test_blocked_by` (`started` | `ended` | None) says why a new
+        self-test would be refused now.
         """
         return self._exercise_call(
             "GET", f"/exercise/challenge/{challenge_id}/self-test",
@@ -6725,7 +6747,11 @@ class MLArenaClient:
         """List a course's modules in order, each with its `lessons` (the
         lesson summaries of `get_module`, in order, each with
         `visible_to_students`) and its `challenges` (each `challenge_id`,
-        `challenge`, `position`, `pass_threshold`, `metric`, `due_at_ts`;
+        `challenge`, `position`, `pass_threshold`, `metric`, `due_at_ts`,
+        `student_view` (`open` | `not_open` | `hidden` | `closed`: what its
+        students see), `can_delete` (whether `delete_challenge` would delete
+        it now, for you) and, for a draft, `start_blockers` /
+        `start_blockers_error` (as in `creator_challenge()`);
         `challenge` is the challenge's reference, `can_copy` included: see
         `challenge_overview`).
 
@@ -7094,7 +7120,14 @@ class MLArenaClient:
         cleared, out of the payload's `pass_bar_count`) and `missing_count`
         (cells `not_submitted` on the challenges students see: in a module
         visible to students and not a draft; a stopped or ended challenge
-        still counts).
+        still counts). It also carries `content` with the student's own
+        `challenges_passed` / `challenges_total` / `challenges_todo` (as in
+        `my_progress`), `progress_state`, `past_due` and `due_soon` (how
+        many challenges students see the student is past due on, or due
+        within 7 days on) and `inactive_14d`. Each challenge meta carries
+        `status_counts` (`{status: count}` over the students), and the
+        payload a `summary`: `{students, past_due, due_soon, done,
+        inactive_14d}`, each counting student rows.
         `export_course_grades_csv` is this payload as a CSV.
 
         An exercise set (the in-lesson exercises) is an entry like the
