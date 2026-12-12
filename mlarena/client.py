@@ -3512,10 +3512,11 @@ class MLArenaClient:
         (`status == "deploy_queue"`), so no second read is needed.
 
         A refusal is a 409 raised as `SubmissionError`: the submission is not
-        in a deployable state (`.body` is `{"error"}`), the daily deploy
-        quota is used up or the participant already holds
-        `max_active_submissions` slots. For a quota refusal the body, on
-        the error's `.body`, is `{"error", "deployment_limits",
+        in a deployable state (`.body` is `{"error"}`), your team changed
+        while the deploy was starting (`.body` is `{"error"}`: send it
+        again), the daily deploy quota is used up or the participant
+        already holds `max_active_submissions` slots. For a quota refusal
+        the body, on the error's `.body`, is `{"error", "deployment_limits",
         "active_submission_limits"}` — the same two blocks
         `submission_deploy_status()` returns, so the caller can read
         `next_deploy_available_at` or `active_submissions_remaining` off the
