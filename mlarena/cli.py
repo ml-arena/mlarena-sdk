@@ -335,7 +335,19 @@ def cmd_submit(args) -> int:
     submission_id = result["submission_id"]
     url = f"{_site_url(args)}/submission/view/{challenge_id}/{submission_id}"
     if result.get("already_submitted"):
-        status = result["status"]["status"]
+        existing = result["status"]
+        status = existing["status"]
+        _set_outputs({"submission-id": submission_id, "url": url,
+                      "status": status, "already-submitted": True})
+        # A deploy was asked for, nothing runs on the existing submission and
+        # it is not active: it was never deployed, or its deploy failed.
+        if not args.no_deploy and existing["is_settled"] and status != "active":
+            return _fail(
+                f"this commit was already submitted as #{submission_id} "
+                f"(status: {status}), which is not deployed: nothing was "
+                f"scored. Deploy it from {url} , or pass --allow-same-commit "
+                f"to submit the commit again.",
+                heading=heading)
         _out(f"This commit was already submitted as #{submission_id} "
              f"(status: {status}); nothing new was created. "
              f"Pass --allow-same-commit to submit it again.")
@@ -343,8 +355,6 @@ def cmd_submit(args) -> int:
         _step_summary(
             f"### {heading}\n\nThis commit was already submitted as "
             f"[#{submission_id}]({url}) (status `{status}`).")
-        _set_outputs({"submission-id": submission_id, "url": url,
-                      "status": status, "already-submitted": True})
         return EXIT_OK
 
     outputs = {"submission-id": submission_id, "url": url,

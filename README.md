@@ -68,6 +68,13 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   or two files of one label across the challenge's datasets, raises
   `MLArenaError` and nothing is fetched or written. Each file is still
   written to `<dest_dir>/<label>`.
+- **`mlarena submit` of a commit already submitted** exits 1 when the run
+  deploys (no `--no-deploy`) and the existing submission is not deployed:
+  never deployed (`upload_validated`, `upload_failed`, `created`) or its
+  deploy failed (`deploy_failed`). The error names the submission, its status
+  and its page; deploy it there, or pass `--allow-same-commit` to submit the
+  commit again. An `active` submission, or one still deploying, is reported
+  with exit 0 as before.
 
 ## 4.35.0 — what is left to do, and where your code failed
 
@@ -2360,7 +2367,9 @@ mlarena course export my-course ./my-course
   installed at run time: pick the runtime image with `--runtime`.
   In GitHub Actions the name defaults to the tag (`submission-3`), else
   `gh-<sha7>`, and a commit already submitted is reported, not submitted
-  again.
+  again; when the run deploys and that submission is not deployed (never
+  deployed, or its deploy failed), it exits 1 and names it
+  (`--allow-same-commit` submits the commit again).
 - `mlarena challenge push [DIR] --challenge <slug-or-id> [--path SUBPATH] [--dry-run]`
   replaces the challenge's files with the directory (`push_challenge`) and
   prints what changed, the config result and the `env.py` check.

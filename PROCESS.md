@@ -147,6 +147,7 @@ Payloads are returned as served (dicts under the backend's names; the shapes are
 - `_challenge_report_lines` / `_course_plan_lines` are the one place each bundle response's keys are read (a course plan: one line per changed item with its `changes`, every `warnings` sentence, the asset paths cut at `PLAN_PATHS_SHOWN`).
 - Under `GITHUB_ACTIONS=true` it writes the job summary and `::error::` annotations, and `_set_outputs` appends `key=value` lines to `$GITHUB_OUTPUT`: `submit` → `submission-id`, `url`, `status`, `already-submitted`, `score`; `challenge push` → `url`, `env-changed`; `course push` → `url`, `course-slug`. The composite action `github/action/action.yml` maps them.
 - `whoami` exits 1 when `me()["is_authenticated"]` is false (the route answers 200 to any bearer). `submit --wait` stops after `--timeout` (`DEFAULT_WAIT_TIMEOUT_SEC`, 1800) and exits 1.
+- `submit` of a commit already submitted ("Same commit") writes the outputs and exits 0, unless it deploys (no `--no-deploy`) and the existing submission `is_settled` and is not `active`: then it exits 1 naming it, its status and its page.
 - With `MLARENA_COURSE_KEY`, `course push` prints the key's course and mode, refuses a `--slug` of another course (exit 2), and prints a `connecting` plan as `planned (connecting): … Switch to GitHub editing in Settings › GitHub`. `course export SLUG [DIR]` (DIR default `./SLUG`, `--overwrite`) prints what it wrote and the check to run next.
 
 ## Deprecated aliases (frozen — CLAUDE.md, "Vocabulary")

@@ -1001,12 +1001,49 @@ def test_cli_submit_same_commit_is_reported_as_already_submitted(fake, tmp_path,
     agent = _write(str(tmp_path), "agent.py")
     fake(FakeClient(submit_result={
         "submission_id": 77, "deploy": None, "already_submitted": True,
-        "status": {"id": 77, "status": "active"}}))
+        "status": {"id": 77, "status": "active", "is_settled": True}}))
     assert cli.main(["submit", "--challenge", "4", "--files", agent]) == 0
     out = capsys.readouterr().out
     assert "already submitted as #77" in out
     assert "/submission/view/4/77" in out
     assert "already submitted as [#77]" in actions.read_text()
+
+
+def _already(status, **fields):
+    return {"submission_id": 77, "deploy": None, "already_submitted": True,
+            "status": {"id": 77, "status": status, "is_settled": True,
+                       "latest_deploy": None, **fields}}
+
+
+@pytest.mark.parametrize("flags", [[], ["--wait"]])
+@pytest.mark.parametrize("status", ["upload_validated", "deploy_failed", "upload_failed"])
+def test_cli_submit_same_commit_not_deployed_fails_the_job(
+        fake, tmp_path, capsys, actions, github_output, flags, status):
+    agent = _write(str(tmp_path), "agent.py")
+    fake(FakeClient(submit_result=_already(status)))
+
+    assert cli.main(["submit", "--challenge", "4", "--files", agent, *flags]) == 1
+
+    err = capsys.readouterr().err
+    assert "#77" in err and status in err
+    assert "/submission/view/4/77" in err and "--allow-same-commit" in err
+    assert "**Failed.**" in actions.read_text()
+    assert _outputs(github_output)["already-submitted"] == "true"
+
+
+def test_cli_submit_same_commit_without_deploy_still_succeeds(fake, tmp_path, capsys):
+    agent = _write(str(tmp_path), "agent.py")
+    fake(FakeClient(submit_result=_already("upload_validated")))
+    assert cli.main(["submit", "--challenge", "4", "--files", agent, "--no-deploy"]) == 0
+
+
+@pytest.mark.parametrize("status", ["deploy_queue", "deploy_run"])
+def test_cli_submit_same_commit_deploying_succeeds(fake, tmp_path, capsys, status):
+    agent = _write(str(tmp_path), "agent.py")
+    result = _already(status)
+    result["status"]["is_settled"] = False
+    fake(FakeClient(submit_result=result))
+    assert cli.main(["submit", "--challenge", "4", "--files", agent, "--wait"]) == 0
 
 
 def test_cli_submit_wait_prints_the_settled_status(fake, tmp_path, capsys):
@@ -1335,7 +1372,7 @@ def test_cli_submit_outputs_with_wait_and_same_commit(fake, tmp_path, github_out
     github_output.unlink()
     fake(FakeClient(submit_result={
         "submission_id": 77, "deploy": None, "already_submitted": True,
-        "status": {"id": 77, "status": "active"}}))
+        "status": {"id": 77, "status": "active", "is_settled": True}}))
     assert cli.main(["submit", "--challenge", "4", "--files", agent]) == 0
     assert _outputs(github_output) == {
         "submission-id": "77", "url": "https://ml-arena.com/submission/view/4/77",
