@@ -1336,10 +1336,30 @@ class MLArenaClient:
         WITHOUT the bearer token (and redirects are followed, unlike the API
         calls). Returns the list of written file paths. This is the call a
         starter notebook makes to get the challenge data.
+
+        Before anything is fetched or written, raises `MLArenaError` for a
+        file whose label is not a file name ('' / '.' / '..', or holding a
+        '/' or '\\'), and for two files of one label across the challenge's
+        datasets.
         """
+        payload = self.datasets(challenge_id)
+        labels: set[str] = set()
+        for ds in payload.get("datasets", []):
+            for f in ds.get("files", []):
+                if not f.get("download_url"):
+                    continue
+                label = f["label"]
+                if label in ("", ".", "..") or "/" in label or "\\" in label:
+                    raise MLArenaError(
+                        f"Challenge {challenge_id}: dataset file label {label!r} is not "
+                        "a file name; nothing was downloaded")
+                if label in labels:
+                    raise MLArenaError(
+                        f"Challenge {challenge_id}: two dataset files are named {label!r}; "
+                        "nothing was downloaded")
+                labels.add(label)
         os.makedirs(dest_dir, exist_ok=True)
         written: list[str] = []
-        payload = self.datasets(challenge_id)
         for ds in payload.get("datasets", []):
             for f in ds.get("files", []):
                 url = f.get("download_url")

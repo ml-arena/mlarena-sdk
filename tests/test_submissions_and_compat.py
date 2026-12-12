@@ -934,6 +934,63 @@ def test_challenge_read_routes():
     assert rec.last["headers"]["Authorization"].startswith("Bearer ")
 
 
+
+def _dataset_client(*datasets):
+    """`datasets()` answers one dataset per argument (a list of file labels);
+    every signed URL answers the same bytes. Returns the client and the URLs
+    it fetched. (`Recorder` splits on "/api", which the R2 URLs lack.)"""
+    payload = {"datasets": [
+        {"id": i, "label": f"D{i}", "description": None, "files": [
+            {"id": 10 * i + j, "label": label,
+             "download_url": f"https://r2.example/{i}/{j}", "file_size_bytes": 5}
+            for j, label in enumerate(labels)]}
+        for i, labels in enumerate(datasets)]}
+    fetched = []
+
+    def request(method, url, **kwargs):
+        fetched.append(url)
+        if url.endswith("/api/challenges/4/datasets"):
+            return FakeResponse(200, payload)
+        return FakeResponse(200, content=b"bytes")
+
+    c = mlarena.connect(api_key="mlk_user_abcd1234_deadbeef0000",
+                        base_url="https://example.com")
+    c._request = request
+    return c, fetched
+
+
+def test_download_dataset_refuses_a_label_that_is_not_a_file_name():
+    with tempfile.TemporaryDirectory() as root:
+        dest = os.path.join(root, "out")
+        for bad in ("../escape.txt", os.path.join(root, "abs_escape.txt"),
+                    "..\\evil.txt", "a/b.csv", "..", ".", ""):
+            c, fetched = _dataset_client(["train.csv"], [bad])
+            with pytest.raises(MLArenaError) as raised:
+                c.download_dataset(4, dest)
+            assert repr(bad) in str(raised.value)
+            # Refused before any file is fetched or written.
+            assert fetched == ["https://example.com/api/challenges/4/datasets"]
+            assert sorted(os.listdir(root)) in ([], ["out"])
+            assert not os.path.exists(dest) or os.listdir(dest) == []
+
+
+def test_download_dataset_refuses_two_files_of_one_name():
+    c, fetched = _dataset_client(["train.csv"], ["train.csv"])
+    with tempfile.TemporaryDirectory() as d:
+        with pytest.raises(MLArenaError) as raised:
+            c.download_dataset(4, d)
+        assert "'train.csv'" in str(raised.value)
+        assert fetched == ["https://example.com/api/challenges/4/datasets"]
+        assert os.listdir(d) == []
+
+
+def test_download_dataset_writes_each_file_under_its_label():
+    c, _ = _dataset_client(["train.csv", "test.csv"])
+    with tempfile.TemporaryDirectory() as d:
+        assert c.download_dataset(4, d) == [os.path.join(d, "train.csv"),
+                                            os.path.join(d, "test.csv")]
+
+
 _REWARD_SPEC = {
     "key": "reward", "label": "Reward", "source": "score", "agg": "mean",
     "order": "desc", "format": "number", "unit": None, "precision": 2,

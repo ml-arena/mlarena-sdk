@@ -61,6 +61,14 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## Unreleased
+
+- **`download_dataset` refuses an unsafe or duplicate file name**: a file
+  whose label is not a file name (`''`, `.`, `..`, or holding a `/` or `\`),
+  or two files of one label across the challenge's datasets, raises
+  `MLArenaError` and nothing is fetched or written. Each file is still
+  written to `<dest_dir>/<label>`.
+
 ## 4.35.0 — what is left to do, and where your code failed
 
 - **`my_todo()`**: every progress cell of yours still to do across your
@@ -2780,7 +2788,7 @@ For file challenges the author publishes the participant-facing data as a
 - `client.upload_dataset_file(challenge_id, dataset_id, file_path)` — author scope. Add a file to the bucket.
 - `client.creator_datasets(challenge_id)`, `client.update_dataset(challenge_id, dataset_id, …)`, `client.delete_dataset(challenge_id, dataset_id)`, `client.delete_dataset_file(challenge_id, dataset_id, file_id)` — author scope.
 - `client.datasets(challenge_id)` — any scope. List datasets + files with signed `download_url`s.
-- `client.download_dataset(challenge_id, dest_dir=".")` — any scope. Stream every published file into `dest_dir`. This is the call a starter notebook makes to fetch the train/test data.
+- `client.download_dataset(challenge_id, dest_dir=".")` — any scope. Stream every published file to `<dest_dir>/<label>`. This is the call a starter notebook makes to fetch the train/test data. A label that is not a file name (`''`, `.`, `..`, or holding a `/` or `\`), or two files of one label, raises `MLArenaError` before anything is written.
 
 ### Academic courses
 
