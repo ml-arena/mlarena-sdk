@@ -263,6 +263,9 @@ class MLArenaClient:
         Profile page makes. Only fields explicitly passed are sent; everything
         else is left untouched.
 
+        ``personal_website`` is an ``http://`` or ``https://`` address, else a
+        400; pass ``""`` to clear it.
+
         ``avatar_key`` selects a generated avatar as ``"<style>:<seed>"`` (e.g.
         ``"bottts:hopper"``); pass ``""`` to clear it back to the initials
         default. Allowed styles match the console's avatar gallery — an unknown
