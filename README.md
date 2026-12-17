@@ -61,8 +61,18 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
-## Unreleased
+## 4.36.0 — the agent output hidden on evaluation runs
 
+- **`update_settings(cid, hide_agent_output_on_evaluation=True)`** (code
+  challenges, editable on a running challenge): participants no longer read
+  their agent's output (stdout, error text) on evaluation runs; test runs
+  keep it, and the challenge's staff always read it. A participant's
+  `submission_runs()` row then has `agent_stdout_logs` and
+  `agent_error_message` None with `agent_output_hidden: True`, and so does
+  `submission()["latest_run_failure"]`; `tail_logs()` prints
+  `agent error[<type>]: (hidden on evaluation runs in this challenge)`, and
+  a deploy that fails on an evaluation run raises from `submit(wait=True)`
+  with the server's sentence in place of the traceback.
 - **`download_dataset` refuses an unsafe or duplicate file name**: a file
   whose label is not a file name (`''`, `.`, `..`, or holding a `/` or `\`),
   or two files of one label across the challenge's datasets, raises

@@ -1562,6 +1562,7 @@ class MLArenaClient:
                         matchmaking_interval_minutes: int | None = None,
                         matchmaking_max_runs: int | None = None,
                         added_matches_enabled: bool | None = None,
+                        hide_agent_output_on_evaluation: bool | None = None,
                         deployment_nb_constraint_run: int | None = None,
                         deployment_nb_initial_score_run: int | None = None,
                         episode_budget_brackets: list | None = None,
@@ -1611,8 +1612,9 @@ class MLArenaClient:
         existing run still apply — the presentation fields of `metrics`
         (`label`, `unit`, `precision`, `format`, `visible`),
         `is_stop_after_deployment`, `matchmaking_interval_minutes`,
-        `matchmaking_max_runs` and `added_matches_enabled`; everything
-        else is rejected with 400 until the challenge is stopped.
+        `matchmaking_max_runs`, `added_matches_enabled` and
+        `hide_agent_output_on_evaluation`; everything else is rejected with
+        400 until the challenge is stopped.
 
         A challenge ranked by rating (a ranking descriptor with `agg`
         "rating") has no pass bar: on a course challenge that has one,
@@ -1638,7 +1640,8 @@ class MLArenaClient:
         `episode_budget_brackets`, `run_limits`, `agent_containers`
         (the agent_* sizing, is_stop_after_deployment,
         matchmaking_interval_minutes, matchmaking_max_runs,
-        render_delay_second: a file challenge has neither), `multi_agent`
+        render_delay_second, hide_agent_output_on_evaluation: a file
+        challenge has neither), `multi_agent`
         (number_of_agents, added_matches_enabled) and `exercises` (time_limit_sec, memory_limit_mb,
         max_concurrent_attempts, max_attempts_per_minute). The others apply to every kind, the runtime
         included (machine_id, the env_* sizing).
@@ -1707,6 +1710,10 @@ class MLArenaClient:
                 (`add_match`; default True). Each added match uses one of
                 the participant's daily deploys. Read on a board ranked by
                 rating only; the staff's `add_challenge_match` ignores it.
+                Editable on a running challenge.
+            hide_agent_output_on_evaluation: hides the agent's output
+                (stdout, error text) from participants on evaluation runs;
+                test runs keep it; staff always read it (default False).
                 Editable on a running challenge.
             deployment_nb_constraint_run, deployment_nb_initial_score_run:
                 the unscored check runs, then the scored runs, of each
@@ -1817,6 +1824,7 @@ class MLArenaClient:
             "matchmaking_interval_minutes": matchmaking_interval_minutes,
             "matchmaking_max_runs": matchmaking_max_runs,
             "added_matches_enabled": added_matches_enabled,
+            "hide_agent_output_on_evaluation": hide_agent_output_on_evaluation,
             "deployment_nb_constraint_run": deployment_nb_constraint_run,
             "deployment_nb_initial_score_run": deployment_nb_initial_score_run,
             "episode_budget_brackets": episode_budget_brackets,
@@ -3984,7 +3992,11 @@ class MLArenaClient:
         - `latest_run_failure` — the newest scored run when it failed
           (`simulation_result_id`, `created_at_ts`, `job_status`,
           `job_error_type`, `env_error_type`, `agent_error_type`,
-          `agent_error_message`), else None.
+          `agent_error_message`, `agent_output_hidden`), else None.
+          `agent_output_hidden` is True when the challenge withholds the
+          agent's error text of that run from you (an evaluation run with
+          `hide_agent_output_on_evaluation` on, and you are not its staff):
+          `agent_error_message` is then None, though the run recorded one.
 
         `last_status_message`, `latest_deploy.failure_message` (with
         `failure_file`, `failure_line`, `failure_summary`) and
@@ -4112,7 +4124,11 @@ class MLArenaClient:
 
         `agent_error_message` and `agent_stdout_logs` are None on a row that
         is not this submission's, and for a `public` reader: they quote the
-        owner's own traceback and stdout. `env_error_message` and
+        owner's own traceback and stdout. They are None too on an evaluation
+        run of a challenge that hides the agent output
+        (`hide_agent_output_on_evaluation`) when you are not its staff, and
+        that row's `agent_output_hidden` is then True; test runs keep them,
+        and the challenge's staff always read them. `env_error_message` and
         `env_stdout_logs` belong to the challenge's staff and are None
         here. Timestamps are ISO-8601 UTC with a `Z`.
         """
@@ -4394,7 +4410,9 @@ class MLArenaClient:
         **your own row** of that run (the `submission_results` entry whose
         `submission_id` is this submission's), then an
         `agent error[<agent_error_type>]: <agent_error_message>` line when
-        your agent is why the run ended, an `env error[<env_error_type>]`
+        your agent is why the run ended (`: (hidden on evaluation runs in
+        this challenge)` in place of the message when your row's
+        `agent_output_hidden` is True), an `env error[<env_error_type>]`
         line when the challenge's code is (its message is the staff's, so
         it is not printed), and a `job error[<job_error_type>]` line when
         the platform lost a `failed` run, followed by `: <job_error_message>`
@@ -4475,7 +4493,9 @@ class MLArenaClient:
                             f"outcome={mine.get('game_outcome')}")
                 error_lines = tuple(line for line in (
                     _error_line("agent", mine.get("agent_error_type"),
-                                mine.get("agent_error_message")),
+                                _HIDDEN_AGENT_OUTPUT
+                                if mine.get("agent_output_hidden")
+                                else mine.get("agent_error_message")),
                     _error_line("env", run.get("env_error_type"),
                                 run.get("env_error_message")),
                     _error_line("job", run["job_error_type"],
@@ -8459,6 +8479,10 @@ def _leaderboard_records(envelope: dict) -> list[dict]:
 # DeprecationWarning and forward to the new spelling. This covers the Python
 # API only — the client speaks only the current REST routes and payload keys,
 # so the values these methods return carry the new keys (`submission_id`, ...).
+
+# `tail_logs`' agent message when the server withholds it (`agent_output_hidden`).
+_HIDDEN_AGENT_OUTPUT = "(hidden on evaluation runs in this challenge)"
+
 
 def _error_line(side: str, error_type, message) -> str | None:
     """One `tail_logs` error line: `    agent error[code_error]: boom`.

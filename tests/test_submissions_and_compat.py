@@ -501,6 +501,33 @@ def test_tail_logs_fails_loudly_on_another_run_shape():
         assert exc.args == ("submission_results",)
 
 
+def test_tail_logs_says_hidden():
+    """A run whose agent output the challenge withholds from you (an
+    evaluation run with `hide_agent_output_on_evaluation`, D8) serves no
+    message and `agent_output_hidden: true` on your row: the agent line says
+    so, rather than reading like a run that recorded no detail. A row with
+    no message that is not hidden keeps the bare line."""
+    def run(simulation_result_id, hidden):
+        return _run(simulation_result_id, job_status="completed",
+                    env_error_type=None, env_error_message=None,
+                    job_error_type=None, submission_results=[
+                        {"submission_id": 11, "agent_nb_steps": 1,
+                         "score": None, "game_outcome": None,
+                         "agent_error_type": "code_error",
+                         "agent_error_message": None,
+                         "agent_output_hidden": hidden}])
+    c, _ = make_client(_tail_router(
+        (_sub("deploy_failed", "failed", is_settled=True),
+         [run(2, True), run(1, False)])))
+    assert list(c.tail_logs(4, 11)) == [
+        "[deploy_failed] failed",
+        "  run: job_status=completed steps=1 score=None outcome=None",
+        "    agent error[code_error]",
+        "  run: job_status=completed steps=1 score=None outcome=None",
+        "    agent error[code_error]: (hidden on evaluation runs in this challenge)",
+    ]
+
+
 def test_tail_logs_raises_on_timeout_instead_of_returning_silently():
     c, _ = make_client(_tail_router(
         (_sub("deploy_run", "running", is_settled=False), [])))

@@ -587,6 +587,20 @@ def test_update_settings_window_days_none_removes_the_window():
     _expect(rec.last["json"] == {"simulation_timeout_sec": 60}, rec.last["json"])
 
 
+def test_update_settings_sends_hide_agent_output_on_evaluation():
+    """The D8 switch is a config key of the evaluation row: sent under its
+    column name, False included (an explicit off), omitted when not passed."""
+    c, rec = make_client(lambda *_: (200, {"configuration": {}, "evaluation": {}}))
+    c.update_settings(7, hide_agent_output_on_evaluation=True)
+    _expect(rec.last["method"] == "PUT", rec.last["method"])
+    _expect(rec.last["path"] == CREATOR + "/settings", rec.last["path"])
+    _expect(rec.last["json"] == {"hide_agent_output_on_evaluation": True},
+            rec.last["json"])
+    c.update_settings(7, hide_agent_output_on_evaluation=False)
+    _expect(rec.last["json"] == {"hide_agent_output_on_evaluation": False},
+            rec.last["json"])
+
+
 def test_update_settings_refuses_engine_id():
     """Engines became machines: no silent id mapping."""
     c, _rec = make_client()
