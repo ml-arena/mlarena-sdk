@@ -1339,8 +1339,8 @@ class MLArenaClient:
 
         Before anything is fetched or written, raises `MLArenaError` for a
         file whose label is not a file name ('' / '.' / '..', or holding a
-        '/' or '\\'), and for two files of one label across the challenge's
-        datasets.
+        '/', '\\' or ':'), and for two files of one label across the
+        challenge's datasets.
         """
         payload = self.datasets(challenge_id)
         labels: set[str] = set()
@@ -1349,7 +1349,7 @@ class MLArenaClient:
                 if not f.get("download_url"):
                     continue
                 label = f["label"]
-                if label in ("", ".", "..") or "/" in label or "\\" in label:
+                if label in ("", ".", "..") or "/" in label or "\\" in label or ":" in label:
                     raise MLArenaError(
                         f"Challenge {challenge_id}: dataset file label {label!r} is not "
                         "a file name; nothing was downloaded")

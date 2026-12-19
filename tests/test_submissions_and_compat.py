@@ -1001,6 +1001,20 @@ def test_download_dataset_refuses_a_label_that_is_not_a_file_name():
             assert not os.path.exists(dest) or os.listdir(dest) == []
 
 
+def test_download_dataset_refuses_a_label_with_a_drive():
+    """On Windows `os.path.join(dest, "C:numpy.py")` is `C:numpy.py`, outside
+    `dest`; `train.csv:stream` writes an NTFS stream."""
+    with tempfile.TemporaryDirectory() as root:
+        dest = os.path.join(root, "out")
+        for bad in ("C:numpy.py", "train.csv:stream", ":"):
+            c, fetched = _dataset_client(["train.csv"], [bad])
+            with pytest.raises(MLArenaError) as raised:
+                c.download_dataset(4, dest)
+            assert repr(bad) in str(raised.value)
+            assert fetched == ["https://example.com/api/challenges/4/datasets"]
+            assert not os.path.exists(dest) or os.listdir(dest) == []
+
+
 def test_download_dataset_refuses_two_files_of_one_name():
     c, fetched = _dataset_client(["train.csv"], ["train.csv"])
     with tempfile.TemporaryDirectory() as d:
