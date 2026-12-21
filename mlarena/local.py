@@ -123,7 +123,10 @@ def eval_context(env_dir: str, challenge_id: int | None = None, client: Any = No
     `episode_budget_brackets`, `metric_order`, `simulation_timeout_sec`,
     `deadline_monotonic`, `metrics`, …) are derived from it the way the
     executor derives them; one whose config key is missing is None. A
-    file_v1 env reads `config` only.
+    file_v1 env reads `config` and `is_private`.
+
+    `is_private` is False: a local run calls `evaluate`, and a private
+    evaluation (`evaluate_private`) runs on the platform only.
     """
     if (challenge_id is None) != (client is None):
         raise TypeError("pass challenge_id and client together")
@@ -156,6 +159,7 @@ def eval_context(env_dir: str, challenge_id: int | None = None, client: Any = No
         "deadline_monotonic": deadline,
         "simulation_timeout_sec": timeout,
         "is_evaluation": is_evaluation,
+        "is_private": False,
         "metrics_schema": _legacy_metrics_schema(metrics) if metrics else None,
         "expected_metric_keys": [d["key"] for d in metrics if d.get("source") == "env"],
         "metrics": copy.deepcopy(metrics),

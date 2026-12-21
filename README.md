@@ -65,6 +65,9 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
 
 - **`download_dataset` refuses a file label holding `:`** (a Windows drive)
   before writing anything.
+- **`mlarena.local.eval_context` carries `is_private: False`**, the key the
+  platform's executor sets on every run: a private evaluation calls
+  `Env.evaluate_private` on the platform only, so a local run never does.
 
 ## 4.36.0 — the agent output hidden on evaluation runs
 

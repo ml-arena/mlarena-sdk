@@ -81,6 +81,11 @@ def test_challenge_id_and_client_go_together():
         raise AssertionError("expected TypeError")
 
 
+def test_the_local_eval_context_runs_no_private_evaluation():
+    # A local run calls `evaluate`; a private evaluation runs on the platform only.
+    assert eval_context(_env_dir(TOML))["is_private"] is False
+
+
 def test_no_file_is_an_empty_config():
     ctx = eval_context(tempfile.mkdtemp())
     assert dict(ctx["config"]) == {} and ctx["n_episodes"] == 1
