@@ -3093,7 +3093,7 @@ class MLArenaClient:
         A run's `added_by` says who added it outside the platform's schedule:
         `"participant"` (`add_match`), `"staff"` (`add_challenge_match`), None
         for a run the platform scheduled (a deploy's, a round's, a benchmark
-        test).
+        test). `is_private` is True on a private run (`private_evaluation`).
         """
         return self._creator_get(
             challenge_id, "/runs", "creator_runs",
@@ -3151,10 +3151,15 @@ class MLArenaClient:
         declared key), `number_of_runs`, `rank`, `restart_allowed`,
         `is_benchmark` (True on the challenge's benchmark row),
         `is_enrolled` (the owner is enrolled in the challenge's course; None
-        for an open challenge) and the status block. `rescorable_submissions`
+        for an open challenge), `private_score` and `private_metrics` (the
+        private result, None until a private run scored it) and
+        `private_run` (the latest private run, `{simulation_result_id,
+        job_status, job_error_type, env_error_type, agent_error_type}`, or
+        None) and the status block. `rescorable_submissions`
         and `rescore_runs_in_flight` are what `clean_redeploy_all` would
         re-score now and the runs that block it (None for a chat or an
-        exercise set).
+        exercise set). `private_evaluation_supported` says whether the
+        challenge takes a `private_evaluation()`.
         `rank` is the place of the submission's row on the challenge
         leaderboard, one row per participant (the team's or your best active
         submission, as `leaderboard()` ranks it by default); None for a
@@ -3309,6 +3314,52 @@ class MLArenaClient:
         if resp.status_code != 200:
             raise _failed(MLArenaError, "clean_redeploy_all", resp)
         return resp.json()
+
+    def private_evaluation(
+        self, challenge_id: int, *, submission_ids: list[int] | None = None,
+        all: bool = False,
+    ) -> dict:
+        """Queue a private evaluation: one private run (`Env.evaluate_private`,
+        on the private set) on each chosen submission.
+
+        Mirrors `POST
+        /api/creator_challenge/challenge/{id}/private_evaluation`
+        (`submissions.py`). `all=True` takes every active submission of the
+        challenge but its benchmark; `submission_ids` names submissions,
+        the benchmark included (how you try `evaluate_private` before any
+        participant submits). Pass exactly one: the server answers 400
+        otherwise, and for an empty list or a repeated id. Queueing clears
+        each submission's private result (`private_score`,
+        `private_metrics`); a private run is charged to the challenge's
+        owner as an author run.
+
+        Returns `{"queued": [ids], "refused": [{"submission_id", "code"}]}`,
+        each requested id in one list, in the order sent (`all`: in id
+        order). `code` is `submission_not_found` (not a submission of this
+        challenge), `submission_not_active` or `private_run_in_flight` (a
+        private run of it is pending or running). Follow the runs with
+        `creator_submissions()` (`private_run`, `private_score`).
+
+        Refusals, nothing queued, in the order the server checks them:
+        `NotFoundError` (404) when you are not the challenge's staff; then
+        `MLArenaError` with `status_code` and `body`: 400 for the body; 409
+        with `.body["reason"]` `private_evaluation_unsupported` (a chat or
+        exercise challenge, or runs that seat more than one agent),
+        `challenge_not_started` (a draft, or an archived challenge),
+        `out_of_credits`, `folder_over_cap`; 409 when the challenge cannot
+        run on its machine (`body["details"]` lists why).
+
+        Requires an `author`-scope token and the challenge's staff.
+        """
+        body: dict = {}
+        if all:
+            body["all"] = True
+        if submission_ids is not None:
+            body["submission_ids"] = list(submission_ids)
+        return self._json_call(
+            "POST", f"/creator_challenge/challenge/{challenge_id}/private_evaluation",
+            json_body=body, ok=(200,), error_label="private_evaluation",
+        )
 
     def soft_delete_submission(self, challenge_id: int,
                                submission_id: int) -> dict:

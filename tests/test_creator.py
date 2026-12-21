@@ -1083,6 +1083,38 @@ def test_add_challenge_match_refusal_carries_the_body():
         raise AssertionError("a 409 must raise")
 
 
+# --------------------------------------------------------------------------- #
+# The private evaluation (4.37.0)
+# --------------------------------------------------------------------------- #
+
+def test_private_evaluation_posts_the_ids_it_is_given():
+    answer = {"queued": [3, 4], "refused": []}
+    c, rec = make_client(lambda *_: (200, answer))
+    _expect(c.private_evaluation(7, submission_ids=[3, 4]) == answer, "the answer is returned")
+    _expect((rec.last["method"], rec.last["path"], rec.last["json"])
+            == ("POST", CREATOR + "/private_evaluation", {"submission_ids": [3, 4]}), rec.last)
+
+
+def test_private_evaluation_all_posts_all():
+    c, rec = make_client(lambda *_: (200, {"queued": [], "refused": []}))
+    c.private_evaluation(7, all=True)
+    _expect((rec.last["path"], rec.last["json"]) == (CREATOR + "/private_evaluation", {"all": True}),
+            rec.last)
+
+
+def test_a_refused_private_evaluation_raises_with_the_server_reason():
+    body = {"error": "Private evaluation scores the submissions of an opened challenge: "
+                     "start it first.", "reason": "challenge_not_started"}
+    c, _ = make_client(lambda *_: (409, body))
+    try:
+        c.private_evaluation(7, all=True)
+    except MLArenaError as exc:
+        _expect(exc.status_code == 409, exc.status_code)
+        _expect(exc.body["reason"] == "challenge_not_started", exc.body)
+    else:
+        raise AssertionError("a 409 must raise")
+
+
 def test_update_settings_sends_the_matchmaking_keys():
     """The schedule of the rounds and the participants' switch are config
     keys under their column names; False is sent, None is not."""

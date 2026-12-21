@@ -68,6 +68,13 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
 - **`mlarena.local.eval_context` carries `is_private: False`**, the key the
   platform's executor sets on every run: a private evaluation calls
   `Env.evaluate_private` on the platform only, so a local run never does.
+- **`private_evaluation(cid, all=True)` or `private_evaluation(cid,
+  submission_ids=[...])`** (the challenge's staff): one private run
+  (`Env.evaluate_private`) on each chosen submission; returns `queued` and
+  `refused` (by `code`). `creator_submissions()` rows carry
+  `private_score`, `private_metrics` and `private_run` (the latest private
+  run), and the reply `private_evaluation_supported`; `creator_runs()` rows
+  carry `is_private`.
 
 ## 4.37.0 — the agent's bar above the conversation
 
