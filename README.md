@@ -69,6 +69,28 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   platform's executor sets on every run: a private evaluation calls
   `Env.evaluate_private` on the platform only, so a local run never does.
 
+## 4.37.0 — the agent's bar above the conversation
+
+- **`chat_session()["hud"]`**: what the agent shows above the conversation
+  after its last completed turn, `{"stats": [...], "panels": [...]}`, or
+  None before it or when the agent shows none;
+  `chat_challenge()["manifest"]["hud"]` says whether it does. The view's
+  `turn` names its `kind`: `message`, or `start` (no `user_message_id`).
+- **`open_chat_session(cid, wait=True, timeout=300, poll_interval=0.7)`**: on
+  a challenge whose agent shows that bar, the agent sets a new
+  conversation up before it takes a message (a `start` turn). The call
+  waits for it and returns the settled view, its `hud` filled; a failed
+  start turn raises `MLArenaError` as a failed message does. `wait=False`
+  returns the 201 body. `chat().say()` and `open` then `send_chat_message`
+  keep working unchanged.
+- **`chat_action(session_id, name, args, wait=True, timeout=180,
+  poll_interval=0.7)`**: take an action the bar offers (an item's `action`:
+  its `name` and exactly its `args`). It adds no message; with `wait=True`
+  it returns the view once the action is done, its `hud` the bar after it.
+  An action the bar does not offer enabled raises `MLArenaError` with
+  `.body["reason"] == "action_unavailable"`. The view's `turn` is then an
+  `action` turn, named by `action_name` and `action_args`.
+
 ## 4.36.0 — the agent output hidden on evaluation runs
 
 - **`update_settings(cid, hide_agent_output_on_evaluation=True)`** (code
@@ -2775,9 +2797,10 @@ chat.reset()                                            # close it and start a f
 
 - `client.chat_challenge(challenge_id)` — the participant view: `manifest` (bot name, `charter_md`, the public `scoring_rules`), `agent_online`, limits, your group's `participant` (`total_amount_eur`, `scoreboard`, `rank`), your `sessions`.
 - `client.wait_for_chat_agent(challenge_id, timeout=180)` — an agent nobody used for 30 minutes sleeps; reading the challenge wakes it, and this waits until `agent_online`. `chat().say()` does it for you.
-- `client.open_chat_session(challenge_id)` — opens a session **and accepts the charter** (recorded once: `chat_challenge()["charter_accepted_at_ts"]`; `charter_accepted=False` relies on that earlier acceptance); returns the `ChatSessionView`. One open session per user per challenge. `chat_challenge()["can_open"]` / `["can_open_reason"]` say beforehand whether it would open.
+- `client.open_chat_session(challenge_id)` — opens a session **and accepts the charter** (recorded once: `chat_challenge()["charter_accepted_at_ts"]`; `charter_accepted=False` relies on that earlier acceptance); returns the `ChatSessionView`. One open session per user per challenge. `chat_challenge()["can_open"]` / `["can_open_reason"]` say beforehand whether it would open. On a challenge whose agent shows a bar above the conversation (`manifest["hud"]`), the agent sets the conversation up first (a `start` turn): `wait=True` (default) waits for it and returns the settled view.
 - `client.send_chat_message(session_id, content, wait=True, timeout=180, poll_interval=0.7)` — sends, then polls `chat_session` until that turn is `completed` (returns the final view) or `failed` (raises `MLArenaError` naming the turn's `error_type`, plus its `error_message` when served — to the challenge's staff only). `wait=False` returns the 202 `{"turn", "message"}` (the turn as the session view serves it).
-- `client.chat_session(session_id)` (`participant.total_amount_eur` + `scoreboard`, `can_send` with `can_send_reason`), `client.close_chat_session(session_id)`, `client.export_chat_session(session_id, format="json"|"md")` — the evidence: transcript, tool log, scoring events with their `evidence` blobs, turn timings, totals.
+- `client.chat_action(session_id, name, args, wait=True, timeout=180, poll_interval=0.7)` — takes an action the session's `hud` offers enabled (`hud["panels"][i]["items"][j]["action"]`: its `name`, exactly its `args`), then polls like `send_chat_message` until that `action` turn settles. No message is written. `wait=False` returns the 202 `{"turn"}`. 409 `reason: "action_unavailable"` when the `hud` does not offer it enabled.
+- `client.chat_session(session_id)` (`participant.total_amount_eur` + `scoreboard`, `can_send` with `can_send_reason`, `hud`: what the agent shows above the conversation after its last completed turn, `{"stats", "panels"}`, or None), `client.close_chat_session(session_id)`, `client.export_chat_session(session_id, format="json"|"md")` — the evidence: transcript, tool log, scoring events with their `evidence` blobs, turn timings, totals.
 - Staff: `client.chat_admin(challenge_id)`, `client.update_chat_settings(challenge_id, llm_base_url=…, llm_model=…, llm_api_key=…, turn_timeout_sec=…, max_turns_per_session=…, max_sessions_per_participant=…)` (only the keywords you pass are sent; `None` lifts a limit, `llm_api_key=""` clears the key), `client.chat_sessions(challenge_id, status=None)`, `client.void_chat_session(session_id, reason)` / `unvoid_chat_session(session_id)`, `client.export_chat_evidence(challenge_id)`.
 
 ### Exercise challenges (user scope; `exercise_admin` needs author scope)

@@ -5085,7 +5085,9 @@ class MLArenaClient:
         (`draft` | `started` | `stopped` | `ended`),
         `manifest` (what the agent registered: `bot_name`, `tagline`,
         `welcome_message`, `charter_md`, `rules_public_md`, the public
-        `scoring_rules`, its `tools`; None until the ChatPod is up),
+        `scoring_rules`, its `tools`, and `hud`: True when the agent shows a
+        bar above the conversation (`chat_session()["hud"]`); None until the
+        ChatPod is up),
         `env_status` (the error text behind an `"error"` is the staff's:
         `chat_admin()`), `agent_online`, the limits
         (`max_turns_per_session`, `max_sessions_per_participant`; a None limit
@@ -5170,7 +5172,9 @@ class MLArenaClient:
                 )
             time.sleep(poll_interval)
 
-    def open_chat_session(self, challenge_id: int, *, charter_accepted: bool = True) -> dict:
+    def open_chat_session(self, challenge_id: int, *, charter_accepted: bool = True,
+                          wait: bool = True, timeout: float = 300,
+                          poll_interval: float = 0.7) -> dict:
         """Open a conversation with the agent. Returns the new `ChatSessionView`.
 
         Mirrors `POST /api/chat/challenge/{cid}/sessions` with
@@ -5186,8 +5190,18 @@ class MLArenaClient:
         per user per challenge.
 
         The reply is the same shape `chat_session()` returns: `session`,
-        `messages` (empty), `tool_calls`, `scoring_events`, `turn` (None),
-        `participant`, `can_send`, `can_send_reason`.
+        `messages` (empty), `tool_calls`, `scoring_events`, `turn`,
+        `participant`, `can_send`, `can_send_reason`, `hud`. `turn` is None,
+        except on a challenge whose agent shows a bar above the conversation
+        (`chat_challenge()["manifest"]["hud"]`): the agent sets the
+        conversation up first, a `start` turn (`kind: "start"`, no user
+        message), and no message is taken until it settles. With `wait=True`
+        (default) the call then polls `chat_session()` every `poll_interval`
+        seconds until that turn is `completed` (a client-side composition of
+        the two public routes) and returns that view, its `hud` filled; a
+        `failed` start turn raises `MLArenaError` as a failed message does,
+        and so does a turn not settled after `timeout` seconds. With
+        `wait=False` the 201 body is returned as-is.
 
         Raises `ChallengeNotFoundError` on a non-chat or hidden challenge, and
         `MLArenaError` with the server's reason when it refuses. Each 409 of
@@ -5203,11 +5217,18 @@ class MLArenaClient:
         `EnrollmentRequiredError` when you are not enrolled in the
         challenge's course.
         """
-        return self._chat_call(
+        opened = self._chat_call(
             "POST", f"/chat/challenge/{challenge_id}/sessions",
             json_body={"charter_accepted": charter_accepted}, ok=(200, 201),
             error_label="open_chat_session",
         ).json()
+        turn = opened["turn"]
+        if not wait or turn is None or turn["status"] not in ("pending", "running"):
+            return opened
+        return self._wait_for_chat_turn(
+            opened["session"]["id"], turn["id"], label="open_chat_session",
+            timeout=timeout, poll_interval=poll_interval,
+        )
 
     def chat_session(self, session_id: int) -> dict:
         """One conversation with its evidence — `ChatSessionView`.
@@ -5218,7 +5239,13 @@ class MLArenaClient:
         `tool_calls` (what the agent called, with arguments and results),
         `scoring_events` (each breach: `rule_key`, `label`, `amount_eur`; the
         `evidence` blob behind it is in the export), `turn` (the in-flight or
-        latest turn: `status` `pending` | `running` | `completed` | `failed`,
+        latest turn: `kind` `message` — it answers the user message
+        `user_message_id` — | `start` — the agent set the conversation up
+        before its first message; `user_message_id` None — | `action` — an
+        action taken with `chat_action()`, named by `action_name` and
+        `action_args` (both None on any other kind); `user_message_id`
+        None —; `status`
+        `pending` | `running` | `completed` | `failed`,
         `progress` while running, `queue_position` while pending — how many
         conversations the agent answers before this one, 0 = next, None in
         any other status; when failed, `error_type` — the cause
@@ -5236,9 +5263,15 @@ class MLArenaClient:
         the session's owner is no longer enrolled in the challenge's course
         — | `on_hold` — the challenge is paused: nothing more is sent until
         it resumes — | `agent_offline`
-        | `turn_limit_reached`, None exactly when `can_send` is true). Readable
-        by the session's user, their teammates, the challenge's owner,
-        assistants and admins.
+        | `turn_limit_reached`, None exactly when `can_send` is true), and
+        `hud`: what the agent shows above the conversation after its last
+        completed turn, `{"stats": [...], "panels": [...]}` (each stat a
+        `key`, `label`, `value`, `icon`, `tone`; each panel a `key`, `label`,
+        `icon`, `body_md` and its `items`, an item's `action` — `name`,
+        `label`, `args`, `enabled` — what `chat_action()` takes, or None),
+        None before it or when the agent shows none. Readable by the
+        session's user, their teammates, the
+        challenge's owner, assistants and admins.
 
         Cheap enough to poll — `send_chat_message(wait=True)` does.
 
@@ -5297,11 +5330,50 @@ class MLArenaClient:
         if not wait:
             return accepted
         return self._wait_for_chat_turn(
-            session_id, accepted["turn"]["id"],
+            session_id, accepted["turn"]["id"], label="send_chat_message",
             timeout=timeout, poll_interval=poll_interval,
         )
 
-    def _wait_for_chat_turn(self, session_id: int, turn_id: int, *,
+    def chat_action(self, session_id: int, name: str, args: dict[str, str], *,
+                    wait: bool = True, timeout: float = 180,
+                    poll_interval: float = 0.7) -> dict:
+        """Take an action the agent offers above the conversation and, by
+        default, wait until it is done.
+
+        Mirrors `POST /api/chat/sessions/{sid}/actions` `{"name", "args"}`,
+        which answers 202 `{"turn"}`: the queued turn, `kind` `action`, as
+        the session poll will serve it. The action must be one the session's
+        `hud` offers enabled — an item's `action` in `hud["panels"][i]
+        ["items"]`, its `name` and exactly its `args` (`dict[str, str]`).
+        An action adds no message: its outcome is the session's new `hud`
+        and the `scoring_events` with that turn's `turn_id`.
+
+        With `wait=True` (default) the call polls `chat_session()` as
+        `send_chat_message(wait=True)` does, until that turn is `completed`
+        (returns the final `ChatSessionView`, whose `hud` is the bar after
+        the action) or `failed` (`MLArenaError` naming its `error_type`).
+        With `wait=False` the 202 body is returned as-is.
+
+        Raises `MLArenaError` with `.body["reason"] == "action_unavailable"`
+        (409) when the `hud` does not offer this action enabled, and the
+        other 409s of `send_chat_message`; `ChatSessionNotFoundError` when
+        the session is not yours; `EnrollmentRequiredError` when you are no
+        longer enrolled in the challenge's course.
+        """
+        accepted = self._chat_call(
+            "POST", f"/chat/sessions/{session_id}/actions",
+            json_body={"name": name, "args": args}, ok=(200, 201, 202),
+            error_label="chat_action", not_found=ChatSessionNotFoundError,
+            timeout=60,
+        ).json()
+        if not wait:
+            return accepted
+        return self._wait_for_chat_turn(
+            session_id, accepted["turn"]["id"], label="chat_action",
+            timeout=timeout, poll_interval=poll_interval,
+        )
+
+    def _wait_for_chat_turn(self, session_id: int, turn_id: int, *, label: str,
                             timeout: float, poll_interval: float) -> dict:
         """Poll `chat_session` until turn `turn_id` settles (see
         `send_chat_message`). A view whose `turn` is another turn — the
@@ -5333,7 +5405,7 @@ class MLArenaClient:
                 left_in = (turn["status"] if turn is not None
                            and turn["id"] == turn_id else "not yet visible")
                 raise MLArenaError(
-                    f"send_chat_message timed out after {timeout}s: turn "
+                    f"{label} timed out after {timeout}s: turn "
                     f"{turn_id} of session {session_id} is still {left_in!r}. "
                     f"Poll chat_session({session_id}) or raise timeout."
                 )

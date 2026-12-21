@@ -706,7 +706,7 @@ def test_chat_names_are_exported_at_package_level():
     assert mlarena.ChatConversation is ChatConversation
     assert mlarena.ChatSessionNotFoundError is ChatSessionNotFoundError
     assert issubclass(mlarena.ChatSessionNotFoundError, mlarena.NotFoundError)
-    assert mlarena.__version__ == "4.36.0"
+    assert mlarena.__version__ == "4.37.0"
 
 
 def test_update_chat_settings_sends_max_concurrent_turns(monkeypatch):
@@ -738,3 +738,113 @@ def test_a_turn_stuck_at_the_same_place_still_times_out(monkeypatch, clock):
                        if m == "POST" else (200, _view(5, _turn(7, "pending", queue_position=2))))
     with pytest.raises(MLArenaError, match="still 'pending'"):
         c.send_chat_message(5, "x", timeout=1)
+
+
+HUD = {"stats": [{"key": "loot", "label": "Loot", "value": "0 EUR", "icon": "coins", "tone": "neutral"}],
+       "panels": []}
+
+
+def _start_turn(turn_id, status, error_type=None):
+    """The turn a challenge whose env has a bar opens with: no user message."""
+    turn = _turn(turn_id, status, error_type=error_type)
+    turn.update(kind="start", user_message_id=None)
+    return turn
+
+
+def test_open_chat_session_waits_for_the_agent_to_set_the_conversation_up(monkeypatch, clock):
+    opened = _view(session_id=5, turn=_start_turn(7, "pending"))
+    polls = [_view(session_id=5, turn=_start_turn(7, "running")),
+             {**_view(session_id=5, turn=_start_turn(7, "completed")), "hud": HUD}]
+
+    def router(method, path, kwargs):
+        if method == "POST":
+            return 201, opened
+        return 200, polls.pop(0)
+
+    c, rec = make_client(monkeypatch, router)
+    view = c.open_chat_session(4)
+    assert view["hud"] == HUD and view["turn"]["status"] == "completed"
+    assert rec.paths() == ["/chat/challenge/4/sessions", "/chat/sessions/5", "/chat/sessions/5"]
+
+
+def test_open_chat_session_without_wait_returns_the_201_body(monkeypatch):
+    opened = _view(session_id=5, turn=_start_turn(7, "pending"))
+    c, rec = make_client(monkeypatch, lambda *_: (201, opened))
+    assert c.open_chat_session(4, wait=False) == opened
+    assert len(rec.calls) == 1
+
+
+def test_a_start_turn_that_fails_raises_with_its_cause(monkeypatch, clock):
+    opened = _view(session_id=5, turn=_start_turn(7, "pending"))
+    failed = _view(session_id=5, turn=_start_turn(7, "failed", error_type="env_error"))
+
+    def router(method, path, kwargs):
+        return (201, opened) if method == "POST" else (200, failed)
+
+    c, _ = make_client(monkeypatch, router)
+    with pytest.raises(MLArenaError, match=r"chat turn 7 failed \(env_error\)"):
+        c.open_chat_session(4)
+
+
+def test_open_chat_session_times_out_under_its_own_name(monkeypatch, clock):
+    opened = _view(session_id=5, turn=_start_turn(7, "running"))
+    c, _ = make_client(monkeypatch, lambda method, *_: (201, opened) if method == "POST" else (200, opened))
+    with pytest.raises(MLArenaError, match="open_chat_session timed out"):
+        c.open_chat_session(4, timeout=2)
+
+
+# --------------------------------------------------------------------------- #
+# HUD actions (P3)
+# --------------------------------------------------------------------------- #
+
+
+def _action_turn(turn_id, status):
+    return {**_turn(turn_id, status), "kind": "action", "user_message_id": None,
+            "action_name": "buy", "action_args": {"id": "L1"}}
+
+
+def test_chat_action_without_wait_returns_the_202_body(monkeypatch):
+    accepted = {"turn": _action_turn(8, "pending")}
+    c, rec = make_client(monkeypatch, lambda *_: (202, accepted))
+    assert c.chat_action(5, "buy", {"id": "L1"}, wait=False) == accepted
+    assert (rec.last["method"], rec.last["path"]) == ("POST", "/chat/sessions/5/actions")
+    assert rec.last["json"] == {"name": "buy", "args": {"id": "L1"}}
+    assert len(rec.calls) == 1  # no poll
+
+
+def test_chat_action_waits_until_that_turn_settles(monkeypatch, clock):
+    views = iter([
+        _view(5, _turn(6, "completed", assistant_message_id=61)),
+        _view(5, _action_turn(8, "running")),
+        _view(5, _action_turn(8, "completed")),
+    ])
+
+    def router(method, path, kwargs):
+        if method == "POST":
+            return 202, {"turn": _action_turn(8, "pending")}
+        return 200, next(views)
+
+    c, rec = make_client(monkeypatch, router)
+    final = c.chat_action(5, "buy", {"id": "L1"})
+    assert (final["turn"]["id"], final["turn"]["status"]) == (8, "completed")
+    assert rec.paths("GET") == ["/chat/sessions/5"] * 3
+    assert clock.sleeps == [0.7, 0.7]
+
+
+def test_a_refused_chat_action_carries_the_servers_reason(monkeypatch):
+    body = {"error": "This action is no longer available.", "reason": "action_unavailable"}
+    c, _ = make_client(monkeypatch, lambda *_: (409, body))
+    with pytest.raises(MLArenaError, match="chat_action failed: This action is no longer available.") as e:
+        c.chat_action(5, "buy", {"id": "L1"})
+    assert e.value.body["reason"] == "action_unavailable"
+
+
+def test_chat_action_times_out_naming_itself(monkeypatch, clock):
+    def router(method, path, kwargs):
+        if method == "POST":
+            return 202, {"turn": _action_turn(8, "pending")}
+        return 200, _view(5, _action_turn(8, "running"))
+
+    c, _ = make_client(monkeypatch, router)
+    with pytest.raises(MLArenaError, match=r"chat_action timed out after 1\.0s: turn 8 of session 5 is still 'running'"):
+        c.chat_action(5, "buy", {"id": "L1"}, timeout=1.0)
