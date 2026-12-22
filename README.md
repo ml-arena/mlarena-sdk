@@ -75,6 +75,16 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   `private_score`, `private_metrics` and `private_run` (the latest private
   run), and the reply `private_evaluation_supported`; `creator_runs()` rows
   carry `is_private`.
+- **`update_challenge(cid, is_final_board_shown=True)`** (the owner, on a
+  paused or closed challenge): shows the final board, the private one, which
+  grades, the pass bar, course progress, exports and medals then follow;
+  Start turns it off. Progress cells, `user_profile()` participations and a
+  lesson's leaderboard entries carry `final_score` beside `score` (the
+  public value). On every board a row with no value holds no rank: `rank`
+  None, after the ranked rows, and `leaderboard()` gives
+  `df.attrs["total_ranked"]`, the ranked rows' count (`total` still counts
+  every row); `challenge()` and `creator_challenge()` carry
+  `is_final_board_shown`.
 
 ## 4.37.0 — the agent's bar above the conversation
 

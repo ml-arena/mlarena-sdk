@@ -37,12 +37,16 @@ class MLArenaError(Exception):
       course) raise it before they create anything.
     - `"files_unreadable"` (503): the challenge's files could not be read;
       nothing was changed, try again.
-    - `"private_evaluation_unsupported"` (409): `private_evaluation` on a
-      challenge whose kind or seat count takes no private evaluation (a chat
-      or exercise challenge, runs that seat more than one agent); nothing is
-      queued.
+    - `"private_evaluation_unsupported"` (409): `private_evaluation`, or
+      `update_challenge(is_final_board_shown=True)`, on a challenge whose
+      kind or seat count takes no private evaluation (a chat or exercise
+      challenge, runs that seat more than one agent); nothing is queued or
+      changed.
     - `"challenge_not_started"` (409): `private_evaluation` on a draft, or
       on an archived challenge; nothing is queued.
+    - `"final_board_needs_end"` (409):
+      `update_challenge(is_final_board_shown=True)` on a challenge that is
+      not paused or closed; nothing changes.
 
     `status_code` and `body` are None
     when the error is not an HTTP refusal (a local validation, a timeout, a

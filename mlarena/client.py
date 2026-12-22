@@ -824,9 +824,15 @@ class MLArenaClient:
         `end_date_ts`, else its course's `end_date` at 23:59:59 UTC, else
         None (None on an open challenge). `my_progress` is your own progress
         cell on it, the one `my_progress(course_id)` lists (`status`,
-        `score`, `passed`, `due_at_ts`, `todo`, …); None when you are not enrolled
-        in its course, on an open challenge, on a challenge the course does
-        not show its students, and without a credential.
+        `score`, `final_score`, `passed`, `due_at_ts`, `todo`, …); None when
+        you are not enrolled in its course, on an open challenge, on a
+        challenge the course does not show its students, and without a
+        credential.
+
+        `is_final_board_shown` is whether its organizers show its final
+        board (the private board, `update_challenge(is_final_board_shown=…)`):
+        grades, the pass bar, course progress and medals then follow the
+        private score, and `final_score` on a progress cell is that score.
         """
         # Public route, but a non-public course challenge is only visible to a
         # caller the backend can identify: send the token.
@@ -1173,7 +1179,11 @@ class MLArenaClient:
         active-submission limits, the chat LLM keys and limits, and
         `machine_id` for an admin); anything else needs stop → edit →
         restart. `miniature` is the image route, None when none was
-        uploaded.
+        uploaded. `is_final_board_shown` is whether the final board (the
+        private board) is shown, the one grades, progress, exports and
+        medals follow: its owner turns it on on a paused or closed challenge
+        (`update_challenge(is_final_board_shown=…)`), Start turns it off; it
+        is not one of the `running_editable_fields`.
 
         Whoever reads this payload may also write the challenge's code and
         files (env files, bundle, scoring form, datasets, benchmark files),
@@ -1483,7 +1493,8 @@ class MLArenaClient:
                            name: str | None = None,
                            description: str | None = None,
                            is_award_points: bool | None = None,
-                           end_date_ts: str | None | _Unset = _UNSET) -> dict:
+                           end_date_ts: str | None | _Unset = _UNSET,
+                           is_final_board_shown: bool | None = None) -> dict:
         """Patch top-level challenge fields (author scope).
 
         Mirrors `PUT /api/creator_challenge/challenge/{id}`. Only fields
@@ -1506,6 +1517,16 @@ class MLArenaClient:
         ``"ended"`` within a minute of it. ``end_date_ts=None`` removes the
         schedule. Editable while the challenge runs; 400 for a past date and on
         an ended challenge (its end date is the date it ended).
+
+        ``is_final_board_shown=True`` shows the final board: the private
+        board becomes the one grades, the pass bar, course progress, exports
+        and medals follow (``final_score`` on the progress cells). It needs
+        the owner's rights (403 for an assistant), on a course challenge and
+        an open one alike. Turning it on is a 409 ``final_board_needs_end``
+        unless the challenge is paused or closed, and a 409
+        ``private_evaluation_unsupported`` on a challenge with no private
+        evaluation; ``False`` is always allowed. Either change re-awards the
+        medals and marks its LTI grades to be sent again; Start turns it off.
         """
         body: dict = {}
         if name is not None:
@@ -1516,6 +1537,8 @@ class MLArenaClient:
             body["is_award_points"] = is_award_points
         if end_date_ts is not _UNSET:
             body["end_date_ts"] = end_date_ts
+        if is_final_board_shown is not None:
+            body["is_final_board_shown"] = is_final_board_shown
         if not body:
             raise MLArenaError("update_challenge requires at least one field")
         resp = self._request("PUT",
@@ -4888,7 +4911,7 @@ class MLArenaClient:
           50).
 
         **Shape.** The backend serves one envelope: `challenge`, `total`,
-        `leaders`, `me`, `around`, `matches` and, on a course challenge,
+        `total_ranked`, `leaders`, `me`, `around`, `matches` and, on a course challenge,
         `course_context`. With pandas, the call returns `leaders` as a
         DataFrame and every other envelope key on ``df.attrs``
         (``df.attrs["challenge"]["window_days"]``, ``df.attrs["me"]``, …),
@@ -4925,9 +4948,13 @@ class MLArenaClient:
         **Ties.** Equal scores share a rank (1, 1, 3). On a board whose
         ranking spec aggregates by `mean` or `rating`, more runs come first
         among equal scores; on every other board (a chat challenge's sum, an
-        exercise set's last value) they do not. Rows with no score share the
-        last rank. A chat team's `score` is None until a scoring event of a
-        conversation that is not voided counts for it.
+        exercise set's last value) they do not. A row with no value on the
+        board holds no rank: its `rank` is None (and so are `me`'s `rank`
+        and `percentile` when it is yours), it comes after the ranked rows,
+        and `total_ranked` counts the ranked rows only, the N of "#3 of N"
+        (`total` counts every row, for paging). A chat team's `score` is
+        None until a scoring event of a conversation that is not voided
+        counts for it.
         """
         challenge_id = challenge_id or self._last_challenge
         if challenge_id is None:
@@ -4986,8 +5013,9 @@ class MLArenaClient:
         log10(1 + log10(N)) ÷ √(team size) points, where N is the number
         of ranked participants; each team member gets the team's medal
         and points. When a challenge stops or ends, its last standings
-        stay. A course's challenges award no points. Your total is the
-        sum of your points over all challenges.
+        stay; when its organizers show or hide its final board, it is
+        ranked again on the board shown. A course's challenges award no
+        points. Your total is the sum of your points over all challenges.
 
         Mirrors `GET /api/ranking/` (`ranking.py`). Returns a DataFrame of the
         requested page (default: top 100) with the server's own column names:
@@ -5061,9 +5089,12 @@ class MLArenaClient:
         they own that the course catalog lists, as `course_catalog()` cards)
         and `participations` (the public open challenges, started or ended,
         whose leaderboard holds their row or their team's: `challenge` as a
-        `challenges()` row, `rank`, `total` (rows on the board), `score` and
-        `metric` (the board's MetricSpec); running first, then by rank; a
-        course challenge is never listed).
+        `challenges()` row, `rank` (on its final board, the private board
+        once its organizers show it; None for a row with no final score),
+        `total` (the rows that board ranks), `score` (public), `final_score`
+        (the value on the final board) and `metric` (the board's
+        MetricSpec); running first, then by rank, unranked last; a course
+        challenge is never listed).
         Never the email, the student identity or the linked GitHub account.
 
         A 404 — a name no active account holds — raises `NotFoundError`.
@@ -6529,8 +6560,11 @@ class MLArenaClient:
         `challenge_overview`; its `can_copy` says whether you may copy the
         challenge into a course of yours, a 404 from the copy methods where
         it is False). A `leaderboard` directive's payload is `{challenge_id,
-        slug, metric, top, names_withheld, entries}`, each entry `{rank,
-        username, submission_name, score}`; a `submit` one's `{challenge_id,
+        slug, metric, top, names_withheld, entries}`, the lines of the
+        challenge's final board, each entry `{rank, username,
+        submission_name, score, final_score}` (`score` the public value,
+        `final_score` the final board's; `rank` None for a line with no final
+        score); a `submit` one's `{challenge_id,
         slug, name, submission_filename}`; an `exercise` one's the
         statement (`{challenge_id, key, kind, title, points, starter_code,
         examples, choices}`). `as_student=True`: as on `course` (a lesson
@@ -6594,7 +6628,10 @@ class MLArenaClient:
         published lesson completed, no challenge cell still `todo`, and the
         course holds at least one lesson or challenge) — the same values
         `list_courses()` serves on the caller's enrolled row. Each challenge cell carries `score`
-        (the best submission's), `number_of_runs`, `submission_name`,
+        (the best submission's public score), `final_score` (its value on
+        the challenge's final board: the private score once its organizers
+        show the final board, else `score`; `status`, `passed` and the
+        submission are the final board's), `number_of_runs`, `submission_name`,
         `pass_threshold`, `passed` (null when there is nothing to judge) and
         `metric`, the challenge's ranking MetricSpec (its `order` "desc":
         `passed` means score >= bar, "asc": <=; its `label`, `format` and
@@ -7361,7 +7398,9 @@ class MLArenaClient:
         first run on its way, a failed upload or deploy; then a
         scored line under or over the bar, or scored on a challenge with no
         bar), `due_at_ts` and `todo` (as in `my_progress`), `team_id` and
-        `team_name` (the student's team on that challenge, else None). A student row
+        `team_name` (the student's team on that challenge, else None), and
+        `final_score` beside `score` (the value on the challenge's final
+        board, the one `status` and `passed` follow; see `my_progress`). A student row
         carries `student_email`, `enrolled_at_ts`, `passed_count` (pass bars
         cleared, out of the payload's `pass_bar_count`) and `missing_count`
         (cells `not_submitted` on the challenges students see: in a module
@@ -7394,8 +7433,8 @@ class MLArenaClient:
         Mirrors `GET /api/teacher/course/{id}/progress.csv` — `course_progress`
         as a file: one row per enrolled student; lessons completed, then one
         column per challenge or exercise set of the course (entries hidden
-        from students included, headed `<name> (hidden)`) holding the score,
-        or the status in the console's words, `Not handed in` / `Scoring…` /
+        from students included, headed `<name> (hidden)`) holding the final
+        score (the cell's `final_score`), or the status in the console's words, `Not handed in` / `Scoring…` /
         `Last hand-in failed`; a `passed` column per
         challenge with a pass bar, `solved` and `attempted` columns
         (`n/total` exercises) per exercise set, a `team` column per challenge

@@ -459,6 +459,13 @@ def test_update_challenge_sends_is_award_points():
     _expect(rec.last["json"] == {"is_award_points": False}, rec.last["json"])
 
 
+def test_update_challenge_sends_is_final_board_shown():
+    c, rec = make_client(lambda *_: (200, {"message": "Challenge updated successfully"}))
+    c.update_challenge(7, is_final_board_shown=True)
+    _expect(rec.last["method"] == "PUT", rec.last)
+    _expect(rec.last["json"] == {"is_final_board_shown": True}, rec.last["json"])
+
+
 def test_update_challenge_does_not_publish():
     """Making a challenge public is an admin's (the in-repo admin client):
     the published SDK has no keyword for it, and sends nothing."""
