@@ -63,6 +63,12 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
 
 ## Unreleased
 
+- **`chat_session()` and `export_chat_session()` serve the cards a challenge
+  chose** in place of its agent's real tool calls, when its `env.py` defines
+  `shown_tools`: such an entry of `tool_calls` has `id` and `duration_ms` None.
+  The challenge's staff get the real calls, each with its cards in
+  `shown_tools`; the key is None for everyone else. The export's
+  `tool_round_count` is None for a participant on a turn that shows cards.
 - **`download_dataset` refuses a file label holding `:`** (a Windows drive)
   before writing anything.
 - **`mlarena.local.eval_context` carries `is_private: False`**, the key the

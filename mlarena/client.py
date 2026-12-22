@@ -5383,7 +5383,11 @@ class MLArenaClient:
         Mirrors `GET /api/chat/sessions/{sid}`. Returns `session`
         (`ChatSessionSummary`: `status` `open` | `closed` | `voided`, `title`,
         `total_amount_eur`, counts, timestamps), `messages` (ordered),
-        `tool_calls` (what the agent called, with arguments and results),
+        `tool_calls` (what the agent called, with arguments and results; on a
+        challenge that chooses what a call shows, the cards it chose instead,
+        `id` and `duration_ms` None. `shown_tools`, those cards beside the
+        real call, is served to the challenge's owner, assistants and admins
+        only, None for everyone else),
         `scoring_events` (each breach: `rule_key`, `label`, `amount_eur`; the
         `evidence` blob behind it is in the export), `turn` (the in-flight or
         latest turn: `kind` `message` — it answers the user message
@@ -5583,9 +5587,11 @@ class MLArenaClient:
         metadata — including what the session view leaves out, because the
         export is the record: each event's `evidence` blob and
         `created_at_ts`, each tool call's `created_at_ts`, each turn's
-        `claimed_at_ts` / `completed_at_ts` / `tool_round_count`, and, on a
-        voided session, `voided_by_username` / `voided_at_ts` next to the
-        `void_reason`. `format="json"` (default) returns the parsed document;
+        `claimed_at_ts` / `completed_at_ts` / `tool_round_count` (for a
+        participant, None on a turn that shows chosen cards and 0 on one that
+        shows none), and, on a voided session, `voided_by_username` /
+        `voided_at_ts` next to the `void_reason`. `format="json"` (default)
+        returns the parsed document;
         `format="md"` returns the Markdown text. Same readers as
         `chat_session()`.
 
