@@ -61,7 +61,7 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
-## Unreleased
+## 4.38.0 — the private evaluation
 
 - **`chat_session()` and `export_chat_session()` serve the cards a challenge
   chose** in place of its agent's real tool calls, when its `env.py` defines
