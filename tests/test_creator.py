@@ -879,6 +879,14 @@ def test_set_scoring_form_sends_the_choice_under_the_column_names():
         "scoring_id_column": "id", "submission_filename": "predictions.csv",
     }, rec.last["json"])
 
+    # Sent only when given, False included: left out, the recorded choice stays.
+    for private in (True, False):
+        c.set_scoring_form(7, "rmse", "price", "house_id", scoring_private_ground_truth=private)
+        _expect(rec.last["json"] == {
+            "scoring_metric": "rmse", "scoring_target_column": "price",
+            "scoring_id_column": "house_id", "scoring_private_ground_truth": private,
+        }, rec.last["json"])
+
 
 def test_set_scoring_form_on_an_edited_env_raises_with_the_reason():
     """After a hand edit of env.py the route answers 409 and writes nothing."""

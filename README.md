@@ -68,6 +68,16 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
 - **`mlarena.local.eval_context` carries `is_private: False`**, the key the
   platform's executor sets on every run: a private evaluation calls
   `Env.evaluate_private` on the platform only, so a local run never does.
+- **`set_scoring_form(cid, ..., scoring_private_ground_truth=True)`** gives
+  a file challenge a private set without Python: a second answer file,
+  `y_test_private.csv`, scored by the generated `evaluate_private`.
+  Participants predict the rows of both files. Fixed before Start: once the
+  challenge was started, another choice, another `y_test_private.csv` or, with
+  a private set, another column in this call is a 409
+  (`.body["reason"] == "private_set_locked"`). `scoring_form()` carries
+  `scoring_private_ground_truth`, `private_ground_truth_filename`,
+  `private_ground_truth`, `private_ground_truth_error` and
+  `private_ground_truth_locked`, and each answer file its `row_count`.
 - **`private_evaluation(cid, all=True)` or `private_evaluation(cid,
   submission_ids=[...])`** (the challenge's staff): one private run
   (`Env.evaluate_private`) on each chosen submission; returns `queued` and

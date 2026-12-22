@@ -2793,7 +2793,10 @@ class MLArenaClient:
         (`agent_template.py`): the challenge's stored submission layout,
         read from its `y_test.csv` (`columns`, `separator`, `id_column`,
         `target_column`, `id_values`), as the console shows it beside the
-        benchmark upload. Returns `{"submission_layout": {...}}`, or
+        benchmark upload. With a private set (`set_scoring_form`), the ids
+        are those of both answer files in one order, and there is no layout
+        until both are uploaded, nor once that `env.py` is edited or
+        deleted. Returns `{"submission_layout": {...}}`, or
         `{"submission_layout": None}` when the challenge declares none
         (another kind, no `y_test.csv` yet). A participant reads the same
         layout, without the ids, as `challenge(cid)["submission_layout"]`.
@@ -2824,7 +2827,7 @@ class MLArenaClient:
           `can_generate` says whether `set_scoring_form` would be accepted;
           when not, `read_only_reason` (`env_edited`, `config_file`) and
           `read_only_message` say why.
-        - `ground_truth`: `{filename, columns, separator,
+        - `ground_truth`: `{filename, columns, separator, row_count,
           suggested_id_column}` of the uploaded `y_test.csv`
           (`ground_truth_filename`), None until it is uploaded.
           `suggested_id_column` is the id column to pass to
@@ -2834,6 +2837,16 @@ class MLArenaClient:
           `ground_truth_error` when the file there cannot be read or does not
           fit the recorded choice. `ground_truth_max_rows`: the most rows the
           form reads (a larger ground truth is refused at upload).
+        - `scoring_private_ground_truth`: whether env.py also scores a
+          private set (`Env.evaluate_private`), the rows of
+          `y_test_private.csv` (`private_ground_truth_filename`). With it,
+          `private_ground_truth` and `private_ground_truth_error` say of that
+          file what `ground_truth` and `ground_truth_error` say of the first,
+          each with its own `row_count`; both are None without it.
+          `private_ground_truth_locked`: the challenge was started, so
+          the choice can no longer change nor, with it on, that file be
+          replaced or deleted or the two columns change through
+          `set_scoring_form`.
         - `can_generate_baseline`: `generate_scoring_baseline` will succeed.
         - `participant_messages_notice`: what a refused submission is told
           (the row count, the first missing id, whether an id exists: so the
@@ -2846,7 +2859,8 @@ class MLArenaClient:
 
     def set_scoring_form(self, challenge_id: int, scoring_metric: str,
                          scoring_target_column: str, scoring_id_column: str,
-                         *, submission_filename: str | None = None) -> dict:
+                         *, submission_filename: str | None = None,
+                         scoring_private_ground_truth: bool | None = None) -> dict:
         """Generate a file challenge's `env.py` from a metric and two columns.
 
         Mirrors `PUT /api/creator_challenge/challenge/{id}/scoring-form`.
@@ -2877,14 +2891,30 @@ class MLArenaClient:
         whichever comes second is checked against the other, and a missing
         column is a 400 that names it.
 
+        `scoring_private_ground_truth=True` adds a private set: a second
+        answer file, `y_test_private.csv`, with the same two columns and ids
+        of its own. A participant predicts every row of both files and cannot
+        tell which are private; `y_test.csv` gives the public score, and a
+        private evaluation (`private_evaluation`) scores the other. False
+        removes it, None keeps the choice as it is. The private set is fixed
+        before Start: once the challenge was started, even if it is stopped
+        since, another choice or, with a private set, another column here, and
+        replacing or deleting `y_test_private.csv`, is a 409
+        (`.body["reason"] == "private_set_locked"`).
+
+            client.set_scoring_form(cid, "rmse", "price", "house_id",
+                                    scoring_private_ground_truth=True)
+            client.upload_env_file(cid, "y_test.csv")
+            client.upload_env_file(cid, "y_test_private.csv")
+
         The generated file is yours. Calling this again (another metric,
         another column) rewrites it only while it is byte-identical to what
         was generated: after a hand edit the call is a 409 (`MLArenaError`)
         and nothing changes; delete `env.py` to use the form again. While
-        the challenge is started the columns can still be changed (an update
-        of the environment files, checked before it serves: see
-        `env_update`); another metric or submission file name is a 409 then
-        (stop the challenge to change them). A 400 when `challenge.toml`
+        the challenge is started the columns can still be changed, unless
+        there is a private set (an update of the environment files, checked
+        before it serves: see `env_update`); another metric or submission
+        file name is a 409 then (stop the challenge to change them). A 400 when `challenge.toml`
         holds `metrics`, or for a bad name. A 409 too when other writes of
         the environment files kept landing while this one was being
         prepared (it is prepared again up to three times first): call it
@@ -2899,6 +2929,8 @@ class MLArenaClient:
         }
         if submission_filename is not None:
             body["submission_filename"] = submission_filename
+        if scoring_private_ground_truth is not None:
+            body["scoring_private_ground_truth"] = scoring_private_ground_truth
         resp = self._request("PUT",
             self._url(
                 f"/creator_challenge/challenge/{challenge_id}/scoring-form"
