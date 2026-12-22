@@ -61,6 +61,23 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.39.0 — one balance of credits
+
+**Breaking, with no alias**: the CPU and the GPU credits are one balance, and
+`resource` is gone from every answer and every call. The server refuses the
+`credit_usage()` of an older release (400: it sends `resource`).
+
+- **`credits()`** returns `{allowance, hosting}`: `hosting` is the one balance,
+  with the keys each entry of `balances` had except `resource`. Read
+  `credits()["hosting"]["balance"]` where you read
+  `credits()["balances"][0]["balance"]`.
+- **`credit_usage(group_by, since=None, course_id=None, challenge_id=None)`**:
+  the first argument, `resource`, is gone. `credit_usage("cpu", "kind")`
+  becomes `credit_usage("kind")`, which counts every machine.
+- `machines()`: `rate` has no `resource`; a run's `credits`
+  (`submission_runs()`, `creator_runs()`) and the `credits_used` and
+  `scheduled_work_paused` items of `workspace()` have none either.
+
 ## 4.38.0 — the private evaluation
 
 - **`chat_session()` and `export_chat_session()` serve the cards a challenge
@@ -2766,7 +2783,7 @@ print(c.leaderboard(cid).head())
 - `client.replays(challenge_id, limit=12, before_simulation_result_id=None, mine=False, order="recent")` — the challenge's newest runs with a replay (public `ReplayRun` rows: who played, how it ended, the replay), paged by `simulation_result_id`; `mine=True` keeps the runs your submissions played in; `order="score"` is one page of a single-agent challenge's best runs. `client.replay(challenge_id, simulation_result_id)` — one of them, freshly signed. `client.download_replay(run, dest_dir)` — saves a row's replay file. `recent_replays` is a deprecated alias of `replays`.
 - An open challenge (no course: medals, ranking points, open to every signed-in user) is created in the console, by an admin: the SDK holds no admin operation. A challenge for a class is made in its course (`add_course_challenge`).
 - `client.available_kinds()` — author scope. What `kernel_version` accepts; each kind's `has_machine`, `runtime_defaults` and `runtime_presets`.
-- `client.machines(kernel_version=None)` — author scope. The machines (and their queues) you may run a challenge on, each with its ceilings, its `energy_profile` and its `rate`: what a minute on it costs (`credits_per_minute`) and the balance it is taken from (`resource`: `cpu` | `gpu`); `None` on a machine that charges nothing.
+- `client.machines(kernel_version=None)` — author scope. The machines (and their queues) you may run a challenge on, each with its ceilings, its `energy_profile` and its `rate`: what a minute on it costs (`credits_per_minute`, from the credits of the challenge's owner); `None` on a machine that charges nothing.
 - `client.list_tags()` — public read of the tag catalog.
 - `client.challenge_tags(challenge_id)` — author scope. The tags currently on a challenge.
 - `client.set_challenge_tags(challenge_id, tag_names=None, tag_ids=None)` — author scope. Replaces the tag set on a challenge you own; pass `[]` to clear all tags.
@@ -2972,7 +2989,7 @@ print(student.my_progress(landing["id"]))                # content % + next less
 - `client.teacher_course(course_id)` — one course for its workspace: the row, your `role` (what you are to it: `owner` | `assistant` | `None` for an admin who is neither), `has_owner_rights` (whether you may do what only the owner may: the owner and an admin), `may_list_as_example` (whether you may list it as an example: the publishing right with the owner's rights), `owner_username`, the settings (`ask_student_identity`, `report_recipients`, `report_to_assistants`, `report_last_sent_at_ts`) and the counts (`enrollment_count`, `assistant_count`, `module_count`, `challenge_count`). `update_course` writes the settings too and returns the same shape.
 - `client.archive_course(id)` / `unarchive_course(id)` — the owner's: an archived course takes no enrollment, leaves the catalog and stops counting in the limit of active courses (`max_courses_limit`, 10 by default); its students and staff keep it. `client.duplicate_course(id, name=None)` — a new private course of yours with the settings and a copy of every module, lesson and challenge (the challenges as drafts with empty boards; no enrollment, progress, dates or assistants; a fresh join link): for the course's staff, and for any author on an example course. A course that holds a challenge you would copy needs the terms of use accepted (403 `terms_required` otherwise; nothing is copied, no course is left). `client.delete_course(id)` — a course goes with its modules, lessons and challenges, so it needs no enrolled user, no example listing and challenges that may all be deleted (drafts with nothing on them); it answers `{can_delete, enrollment_count, example_listed_at_ts, deleted_modules, deleted_challenges, blocking_challenges, storage_left}`; `client.course_deletion(id)` serves that plan before the fact.
 - `client.unlist_course_example(id)` — take a course out of the examples (the owner's rights). Listing a public course as an example, a starting point for teachers, is an admin's, in the console. A copy takes the scoring files, the data, the exercise solutions and the data-feed keys, and every copy starts with the same data and the same scoring files: list a course whose challenges a copy does not spoil (a live feed, a multiplayer game, a configurable base).
-- `client.credits()` — your CPU and GPU balances, with their grants; `client.credit_usage(resource, group_by, since=None, course_id=None, challenge_id=None)` — what was charged, by `course`, `challenge` or `kind`, on your account or, for its staff, on one course or challenge. A credit is a minute on a machine at its rate (`machines()` rows: `rate`); the owner of a challenge pays for it. When that owner has none left on the balance the challenge's machine draws from, new work for the challenge is refused with a 409 whose `err.body["reason"]` is `"out_of_credits"` (beside `error`, the sentence): a deploy, a chat conversation or message, an exercise Check, a benchmark run, a re-score, an update of a started challenge's files; Start and an exercise self-test list it as the `out_of_credits` start blocker, a chat session as its `can_send_reason`. Work accepted before finishes.
+- `client.credits()` — your free allowance (`allowance`) and your balance (`hosting`), with its grants; `client.credit_usage(group_by, since=None, course_id=None, challenge_id=None)` — what was charged, by `course`, `challenge` or `kind`, on your account or, for its staff, on one course or challenge. A credit is a minute on a machine at its rate (`machines()` rows: `rate`); the owner of a challenge pays for it. When that owner has none left, new work for the challenge is refused with a 409 whose `err.body["reason"]` is `"out_of_credits"` (beside `error`, the sentence): a deploy, a chat conversation or message, an exercise Check, a benchmark run, a re-score, an update of a started challenge's files; Start and an exercise self-test list it as the `out_of_credits` start blocker, a chat session as its `can_send_reason`. Work accepted before finishes.
 - `client.send_course_report(id)` — mails the course report now (two leaderboard CSVs per challenge) to the owner, the assistants (`report_to_assistants`) and `report_recipients`; one send per course every 10 minutes.
 - `client.export_course_grades_csv(course_id, dest_dir=".")` — the course-wide grade sheet, `course_progress` as a CSV (writes `grades_course_<id>.csv`).
 - `client.workspace()["courses"]` — the courses you own or assist on (archived ones included, `archived_at_ts`), each with its `role` (`owner` | `assistant`), `single_challenge_id` (set when the course is shown as its one challenge), `enrollment_count`, `active_enrollment_count_7d`, `last_active_at_ts` and its `challenges` (`client.teacher_courses()` is the deprecated form).

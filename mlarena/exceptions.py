@@ -10,10 +10,10 @@ class MLArenaError(Exception):
     `error` (the sentence, which is the message here):
 
     - `"out_of_credits"` (409): the owner of the challenge has no compute
-      credits left on the balance its machine draws from. A benchmark run, a
-      re-score, an update of a started challenge's files, a self-test and
-      Start are refused with it; nothing is written, and the call succeeds
-      again once the owner has credits (`credits()`).
+      credits left. A benchmark run, a re-score, an update of a started
+      challenge's files, a self-test and Start are refused with it; nothing
+      is written, and the call succeeds again once the owner has credits
+      (`credits()`).
     - `"on_hold"` (409): the challenge is paused (its owner's credits are
       used up). A chat conversation or message and an exercise Check are
       refused with it; the sentence names no credit. A deploy is not

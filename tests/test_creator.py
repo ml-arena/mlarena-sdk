@@ -1051,7 +1051,7 @@ def test_a_credits_refusal_carries_its_reason():
     """Every 409 at zero credits has `reason: "out_of_credits"` beside
     `error` (services/credit_refusals.py); the exception's `.body` is the
     reply, so a caller tells it from the method's other 409s."""
-    sentence = "The owner of this challenge has no CPU credits left. They can ask for more from Usage."
+    sentence = "The owner of this challenge has no credits left. They can ask for more from Usage."
     c, _rec = make_client(lambda *_: (409, {"error": sentence, "reason": "out_of_credits"}))
     for call in (
         lambda: c.run_benchmark(7),

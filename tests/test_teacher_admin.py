@@ -604,25 +604,34 @@ def test_add_course_challenge_refuses_the_old_linking_call_before_any_request():
     _expect(rec.calls == [], rec.calls)
 
 
-def test_credits_reads_the_two_balances():
-    body = {"balances": [{"resource": "cpu", "balance": "5000.0000"},
-                         {"resource": "gpu", "balance": "0.0000"}]}
-    c, rec = make_client(lambda *_: (200, body))
-    _expect(c.credits() == body, "credits")
+def test_credits_reads_the_one_balance():
+    c, rec = make_client(lambda *_: (200, {"allowance": "teacher", "hosting": {"balance": "5000.0000"}}))
+    _expect(c.credits()["hosting"]["balance"] == "5000.0000", "credits")
     _expect((rec.last["method"], rec.last["path"]) == ("GET", "/credits"), rec.last)
 
 
 def test_credit_usage_sends_only_what_was_given():
     c, rec = make_client(lambda *_: (200, {"rows": []}))
-    c.credit_usage("cpu", "kind")
+    c.credit_usage("kind")
     _expect((rec.last["method"], rec.last["path"]) == ("GET", "/credits/usage"), rec.last)
-    _expect(rec.last["params"] == {"resource": "cpu", "group_by": "kind"}, rec.last["params"])
-    c.credit_usage("gpu", "challenge", "2026-11-01", course_id=7)
-    _expect(rec.last["params"] == {"resource": "gpu", "group_by": "challenge",
-                                   "since": "2026-11-01", "course_id": 7}, rec.last["params"])
-    c.credit_usage("cpu", "kind", challenge_id=42)
-    _expect(rec.last["params"] == {"resource": "cpu", "group_by": "kind",
-                                   "challenge_id": 42}, rec.last["params"])
+    _expect(rec.last["params"] == {"group_by": "kind"}, rec.last["params"])
+    c.credit_usage("challenge", "2026-11-01", course_id=7)
+    _expect(rec.last["params"] == {"group_by": "challenge", "since": "2026-11-01",
+                                   "course_id": 7}, rec.last["params"])
+    c.credit_usage("kind", challenge_id=42)
+    _expect(rec.last["params"] == {"group_by": "kind", "challenge_id": 42}, rec.last["params"])
+
+
+def test_credit_usage_takes_no_balance():
+    """An account has one balance: `resource` is gone, with no alias."""
+    c, rec = make_client(lambda *_: (200, {"rows": []}))
+    try:
+        c.credit_usage(resource="cpu", group_by="kind")
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("expected TypeError")
+    _expect(rec.calls == [], rec.calls)
 
 
 def test_add_course_challenge_refusal_raises_with_the_reason():

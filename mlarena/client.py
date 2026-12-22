@@ -738,10 +738,10 @@ class MLArenaClient:
         only on a `vm` machine (polled every minute by simulationmanager).
         `vm_health_ok=False` means the GPU VM is currently unreachable and
         submissions will queue rather than run. `on_hold` is True while the
-        challenge is paused (its owner's credits for its machine are used
-        up): a deploy is accepted and its runs wait, a chat message or an
-        exercise check is refused; `on_hold_message` is the sentence to show
-        a participant then, None otherwise. The agent sizing a submission
+        challenge is paused (its owner's credits are used up): a deploy is
+        accepted and its runs wait, a chat message or an exercise check is
+        refused; `on_hold_message` is the sentence to show a participant
+        then, None otherwise. The agent sizing a submission
         runs under is `number_of_agents`, `agent_cpu_limit`,
         `agent_memory_limit`, `gpu_memory_limit` and `has_gpu`.
 
@@ -884,11 +884,11 @@ class MLArenaClient:
         `cpu_watts_per_vcpu`, `ram_watts_per_gib`, `pue`,
         `carbon_intensity_g_per_kwh`, `source_note`; None on a machine whose
         runs are not metered) and `rate`, what time on the machine costs
-        (`MachineRateOut`: `id`, `valid_from_ts`, `resource` — `"cpu"` |
-        `"gpu"`, the balance of the challenge's owner it is taken from,
-        `credits()` —, `credits_per_minute`, a four-decimal string like
-        every amount of credits, and `source_note`; None on a machine
-        without a rate: nothing that runs there is charged).
+        (`MachineRateOut`: `id`, `valid_from_ts`, `credits_per_minute`, a
+        four-decimal string like every amount of credits, taken from the
+        credits of the challenge's owner (`credits()`), and `source_note`;
+        None on a machine without a rate: nothing that runs there is
+        charged).
 
         A non-admin sees only the machines with a queue visible to them
         (public, or granted to them) and only those queues; an admin sees
@@ -975,14 +975,13 @@ class MLArenaClient:
 
         `attention`: what needs you, about the rows you have a relation to;
         each item has a `kind`. Listed first, the credits: `credits_used`
-        (a balance of yours reached an alert level: `resource`, `alert_pct`,
-        `pct_used`, `balance`, `full_grant` and `unattended`, the
-        challenges whose charges no participant caused, each
-        `{challenge_id, challenge_name, amount, share_pct}`) and
-        `scheduled_work_paused` (a started challenge whose owner cannot
-        spend on `resource`: its matchmaking and data-feed batches are
-        skipped; `challenge_id`, `challenge_name`, `owner_username`,
-        `resource`). Then `deploy_failed_submissions` (a `started`
+        (your balance reached an alert level: `alert_pct`, `pct_used`,
+        `balance`, `full_grant` and `unattended`, the challenges whose
+        charges no participant caused, each `{challenge_id, challenge_name,
+        amount, share_pct}`) and `scheduled_work_paused` (a started
+        challenge whose owner has no credits left: its matchmaking and
+        data-feed batches are skipped; `challenge_id`, `challenge_name`,
+        `owner_username`). Then `deploy_failed_submissions` (a `started`
         challenge with submissions whose deploy failed: the count and its
         split by owner), `draft_blocked` (a draft whose `start_blockers`
         include a platform conflict — `platform_conflict` true: its machine
@@ -1100,7 +1099,7 @@ class MLArenaClient:
         `not_open` (a draft), `open` (it takes submissions) or `closed`;
         None on an open challenge. `on_hold` is True
         while the challenge is paused
-        because its owner's credits for its machine are used up (its queued
+        because its owner's credits are used up (its queued
         runs wait, its chat or exercise pod is stopped, Start and test runs
         are refused); `on_hold_message` says so for you (the owner, or
         another staff member) and where to ask for more, None otherwise.
@@ -1144,9 +1143,9 @@ class MLArenaClient:
         `env_invalid`, `chat_missing`, `exercise_missing` (an exercise set
         without its row: an admin's repair), `started_sets_cap` (the owner
         already has 15 exercise sets started, the limit: stop one),
-        `out_of_credits` (the challenge's owner has no credits left on the
-        balance its machine draws from, `credits()`: more come from an
-        admin; never while credits are not enforced),
+        `out_of_credits` (the challenge's owner has no credits left,
+        `credits()`: more come from an admin; never while credits are not
+        enforced),
         `folder_over_cap` (the challenge's folder is over its 20 GiB cap at
         its last measurement, `folder_over_cap_message`: delete files),
         `started_challenges_cap` (a course challenge that is not an
@@ -1955,9 +1954,8 @@ class MLArenaClient:
         a failure puts the previous files back (`wait_for_env_update`). That
         check is a run (or, for a chat challenge or an exercise set, a new
         pod) the challenge's owner pays: when the owner has no compute
-        credits left on the balance the challenge's machine draws from
-        (`credits()`), an update of a started challenge's files is refused
-        with a 409 whose `.body` carries `reason: "out_of_credits"` beside
+        credits left (`credits()`), an update of a started challenge's files
+        is refused with a 409 whose `.body` carries `reason: "out_of_credits"` beside
         `error`, and nothing is written. The same refusal holds for
         `update_env_file_content`, `delete_env_file`, `push_challenge`,
         `import_challenge_from_github`, `set_scoring_form`,
@@ -2271,8 +2269,8 @@ class MLArenaClient:
 
         The run is the challenge's owner's to pay, whoever asks for it: a 409
         whose `.body` carries `reason: "out_of_credits"` beside `error` when
-        the owner has no compute credits left on the balance the challenge's
-        machine draws from (`credits()`), started or not; no run is queued.
+        the owner has no compute credits left (`credits()`), started or not;
+        no run is queued.
         A 409 with `reason: "test_runs_cap"` when the owner already has 3
         test runs queued or running, all their challenges together
         (benchmark runs and exercise self-tests, whoever of the staff asked;
@@ -2372,10 +2370,9 @@ class MLArenaClient:
         (`started_sets_cap`: 15), the owner's limit of started course
         challenges that are not exercise sets (`started_challenges_cap`:
         `max_started_challenges_limit`, 10 by default, admins exempt; stop
-        one to start another), or an owner with no compute credits left on
-        the balance the challenge's machine draws from (`out_of_credits`:
-        the code of the blocker, in `.body["start_blockers"]`; this refusal
-        has no `reason` key) —, 400 for missing authoring, which includes a size that is
+        one to start another), or an owner with no compute credits left
+        (`out_of_credits`: the code of the blocker, in
+        `.body["start_blockers"]`; this refusal has no `reason` key) —, 400 for missing authoring, which includes a size that is
         invalid on any machine and a seat count the challenge's own settings
         refuse) and whose
         `.body["details"]` lists every blocker's message, each worded for
@@ -4190,8 +4187,7 @@ class MLArenaClient:
           `lost`, or the challenge's `resource_limit_exceeded`: its env out
           of memory, or a container evicted for its disk; not retried) +
           `job_error_message` (served to the challenge's staff only),
-          `credits` (what the run was charged, `{amount, seconds, kind,
-          resource}`,
+          `credits` (what the run was charged, `{amount, seconds, kind}`,
           for the challenge's staff; None for anyone else and for a run
           that was not charged),
           `job_retry_count`, `simulation_result_id`, `submission_deploy_id`
@@ -6257,24 +6253,23 @@ class MLArenaClient:
     # ---- Compute credits (any token scope; the staff readings: author) -----
 
     def credits(self) -> dict:
-        """Your two balances of compute credits, CPU then GPU.
+        """Your balance of compute credits.
 
         Mirrors `GET /api/credits`. A credit pays for time on a machine: the
         minutes a run, or a chat or exercise pod, spends there, at the
         machine's rate, whatever its size. The owner of a challenge pays for
         its compute (a course challenge's owner is the course's owner); a
-        participant pays nothing. A machine draws from one balance: the GPU
-        machine from `gpu`, every other from `cpu`.
+        participant pays nothing. One balance pays every machine.
 
-        Returns `{"allowance", "balances": [cpu, gpu]}`. `allowance` is the
-        free allowance your monthly grants are: `teacher` when your email is
-        at a certified institution's domain, else `trial` (read now: a domain
+        Returns `{"allowance", "hosting"}`. `allowance` is the free
+        allowance your monthly grants are: `teacher` when your email is at a
+        certified institution's domain, else `trial` (read now: a domain
         certified mid-month shows `teacher` while this month's grant is still
-        the trial's). Each balance is `{resource, balance, overrun,
-        full_grant, monthly_grant, pct_used, alert_pct, grants}`:
-        `monthly_grant` is what this month's free grant on that balance holds
-        (`"0.0000"` when it has none; `full_grant` adds the other active
-        grants), and `balance` is negative
+        the trial's). `hosting` is the balance that pays for your
+        challenges: `{balance, overrun, full_grant, monthly_grant, pct_used,
+        alert_pct, grants}`. `monthly_grant` is what this month's free grant
+        holds (`"0.0000"` when there is none; `full_grant` adds the other
+        active grants), and `balance` is negative
         while there is an `overrun` (what work already running cost after
         the balance reached 0; the next grant covers it first), `pct_used`
         the share of `full_grant` used (0 to 100), `alert_pct` the alert
@@ -6282,23 +6277,23 @@ class MLArenaClient:
         `{id, kind, amount, consumed, expires_at_ts, note, created_at_ts,
         is_active}`, `kind` being `monthly` (the free allowance, one grant
         each calendar month, expiring at the next), `entry` (what an account
-        created before the monthly grant started with) or `admin`. At 0 or below, the owner's challenges on a machine
-        of that balance are on hold: their queued runs wait, their chat and
-        exercise pods stop, and new work is refused until a grant.
+        created before the monthly grant started with) or `admin`. At 0 or
+        below, the owner's challenges are on hold: their queued runs wait,
+        their chat and exercise pods stop, and new work is refused until a
+        grant.
         Amounts are four-decimal strings (`"5000.0000"`): parse them with
-        `decimal.Decimal`. The first read creates the two balances, and the
-        first read of a month writes the CPU one's monthly grant. More
-        credits come from an admin.
+        `decimal.Decimal`. The first read creates the balance, and the first
+        read of a month writes its monthly grant. More credits come from an
+        admin.
         """
         return self._json_call("GET", "/credits", error_label="credits")
 
-    def credit_usage(self, resource: str, group_by: str, since: str | None = None,
+    def credit_usage(self, group_by: str, since: str | None = None,
                      course_id: int | None = None,
                      challenge_id: int | None = None) -> dict:
-        """What was charged on a balance, summed by course, challenge or kind.
+        """What was charged, summed by course, challenge or kind.
 
-        Mirrors `GET /api/credits/usage`. `resource` is `cpu` or `gpu` (the
-        two kinds of credits are never added up); `group_by` is `course`,
+        Mirrors `GET /api/credits/usage`. `group_by` is `course`,
         `challenge` or `kind` (`participant_run`, `scheduled_run`,
         `author_run`, `chat_pod`, `exercise_pod`); `since` (`YYYY-MM-DD`,
         00:00 UTC) keeps the charges from that day on, every charge without
@@ -6311,7 +6306,7 @@ class MLArenaClient:
         404; both ids at once a 400). A run's own credits are on its row for
         staff (`submission_runs()` / `creator_runs()`: `credits`).
 
-        Returns `{resource, group_by, since, course_id, challenge_id, amount,
+        Returns `{group_by, since, course_id, challenge_id, amount,
         seconds, unattended_amount, rows}`: `amount` (a four-decimal string)
         and `seconds` the totals, `unattended_amount` the part no
         participant caused (scheduled runs, chat and exercise pods), `rows`
@@ -6325,7 +6320,7 @@ class MLArenaClient:
         id groups what belongs to no course or to a deleted
         challenge or course. Writes nothing.
         """
-        params: dict = {"resource": resource, "group_by": group_by}
+        params: dict = {"group_by": group_by}
         for key, value in (("since", since), ("course_id", course_id),
                            ("challenge_id", challenge_id)):
             if value is not None:
@@ -7204,7 +7199,7 @@ class MLArenaClient:
           the machine it runs on: an id or a name (`"small"`, `"large"`)
           among `machines(kernel_version)`, which serves each one's size
           (`job_cpu_max`, `job_memory_max`, `job_timeout_max_sec`) and
-          `rate` (credits a minute, from the owner's CPU or GPU balance).
+          `rate` (credits a minute, from the owner's balance).
           No default: the machine sets what the course's owner pays. A name
           is looked up client-side (`machines(kernel_version)`); one that is
           not offered to you raises `ValueError`. A machine with GPUs is

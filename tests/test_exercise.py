@@ -365,7 +365,7 @@ def test_format_attempt_lines():
 def test_exercise_names_are_exported_at_package_level():
     assert mlarena.ExerciseAttemptNotFoundError is ExerciseAttemptNotFoundError
     assert issubclass(mlarena.ExerciseAttemptNotFoundError, mlarena.NotFoundError)
-    assert mlarena.__version__ == "4.38.0"
+    assert mlarena.__version__ == "4.39.0"
 
 
 def test_update_settings_sends_the_exercise_limits_passed(monkeypatch):
@@ -432,7 +432,7 @@ def test_update_exercise_definition_refusals_carry_the_reason(monkeypatch):
     assert raised.value.status_code == 409 and raised.value.body["write_blocked_by"] == "env_py"
     # At zero credits a started set's write is refused with the credits reason.
     c, _ = make_client(monkeypatch, lambda m, p, k: (
-        409, {"error": "This account has no CPU credits left. Ask for more from Usage.",
+        409, {"error": "This account has no credits left. Ask for more from Usage.",
               "reason": "out_of_credits"}))
     with pytest.raises(MLArenaError) as raised:
         c.update_exercise_definition(7, EXERCISES)
