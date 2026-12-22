@@ -47,6 +47,9 @@ class MLArenaError(Exception):
     - `"final_board_needs_end"` (409):
       `update_challenge(is_final_board_shown=True)` on a challenge that is
       not paused or closed; nothing changes.
+    - `"final_board_hidden"` (403, `PermissionDeniedError`):
+      `leaderboard(board="private")` before the challenge's final board is
+      shown, by a reader who is not its staff.
 
     `status_code` and `body` are None
     when the error is not an HTTP refusal (a local validation, a timeout, a

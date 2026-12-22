@@ -1049,6 +1049,7 @@ _ENVELOPE = {
     "leaders": [{"rank": 1, "username": "jo", "submission_id": 11,
                  "score": 0.7, "score_ci95": None,
                  "metrics": {"reward": 0.7}, "metrics_window": None,
+                 "private_score": None, "private_metrics": None,
                  "is_my_submission": False, "can_open": True, "passed": True}],
     "me": {"rank": 4, "percentile": 66.7, "row": {}, "neighbors": []},
     "around": None,
@@ -1065,6 +1066,7 @@ _WITHHELD_ENVELOPE = {
                  "submission_id": None, "submission_name": None,
                  "score": 0.7, "score_ci95": None,
                  "metrics": {"reward": 0.7}, "metrics_window": None,
+                 "private_score": None, "private_metrics": None,
                  "is_my_submission": False, "can_open": False,
                  "team_id": None, "team_name": None, "team_members": None,
                  "datagouv_reuse": None, "passed": True}],
@@ -1105,6 +1107,49 @@ def test_leaderboard_sends_the_consoles_query_keys():
     assert rec.last["params"] == {"limit": 2}
 
 
+def test_leaderboard_sends_board_when_passed():
+    """`board` picks the public or the private board; left out, the server
+    serves the final board (private evaluation, P6b)."""
+    c, rec = make_client(lambda m, p, k: (200, _ENVELOPE))
+    c.leaderboard(4, board="private")
+    assert rec.last["params"] == {"board": "private"}
+    c.leaderboard(4)
+    assert rec.last["params"] is None
+
+
+def test_private_metrics_become_private_metrics_columns():
+    """A row's `private_metrics` is spread into one `private_metrics_<key>`
+    column per declared key; a null `private_metrics` gives None."""
+    row = _ENVELOPE["leaders"][0]
+    envelope = {**_ENVELOPE, "leaders": [
+        {**row, "private_score": 0.8, "private_metrics": {"reward": 0.8}},
+        {**row, "private_score": None, "private_metrics": None},
+    ]}
+    shown, hidden = client_module._leaderboard_records(envelope)
+    assert shown["private_metrics_reward"] == 0.8
+    assert hidden["private_metrics_reward"] is None
+    assert "private_metrics" not in shown
+
+
+@pytest.mark.parametrize("keys", [("reward", "private_metrics_reward"),
+                                  ("private_metrics_reward", "reward")])
+def test_a_metric_key_named_like_a_private_column_is_refused(keys):
+    """Whatever the declaration order: neither value silently replaces the other."""
+    envelope = {**_ENVELOPE,
+                "challenge": {**_ENVELOPE["challenge"], "metrics": [{"key": k} for k in keys]},
+                "leaders": [{**_ENVELOPE["leaders"][0], "metrics": dict.fromkeys(keys, 0.25)}]}
+    with pytest.raises(MLArenaError, match="private_metrics_reward"):
+        client_module._leaderboard_records(envelope)
+
+
+def test_submission_runs_sends_is_private_when_passed():
+    c, rec = make_client()
+    c.submission_runs(9, is_private=True)
+    assert rec.last["params"]["is_private"] == "true"
+    c.submission_runs(9)
+    assert "is_private" not in rec.last["params"]
+
+
 def test_leaderboard_is_one_shape_whatever_the_parameters():
     """The backend serves one envelope, with or without `limit`. With
     pandas the rows are `leaders` and every other block rides on `df.attrs`;
@@ -1120,6 +1165,7 @@ def test_leaderboard_is_one_shape_whatever_the_parameters():
                 "rank": 1, "username": "jo", "submission_id": 11,
                 "score": 0.7, "score_ci95": None, "is_my_submission": False,
                 "can_open": True, "passed": True, "reward": 0.7,
+                "private_score": None, "private_metrics_reward": None,
             }], kwargs
             assert out.attrs == {
                 **{k: v for k, v in _ENVELOPE.items() if k != "leaders"},
@@ -1266,7 +1312,8 @@ def _board(window_days, leaders):
 def _leader(rank, score, metrics, window):
     return {"rank": rank, "username": f"u{rank}", "submission_id": 100 + rank,
             "score": score, "score_ci95": None, "metrics": metrics,
-            "metrics_window": window, "number_of_runs": 3}
+            "metrics_window": window, "private_score": None,
+            "private_metrics": None, "number_of_runs": 3}
 
 
 def test_leaderboard_dataframe_has_one_column_per_declared_key():
@@ -1400,7 +1447,8 @@ def test_leaderboard_key_colliding_with_a_row_column_raises():
                       "window_days": None, "has_gpu": False},
         "total": 1, "me": None, "matches": [],
         "leaders": [{"rank": 1, "username": "jo", "score": 1.0,
-                     "metrics": {"username": 1.0}, "metrics_window": None}],
+                     "metrics": {"username": 1.0}, "metrics_window": None,
+                     "private_score": None, "private_metrics": None}],
     }
     c, _ = make_client(lambda *_: (200, board))
     try:

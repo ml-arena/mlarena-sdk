@@ -1723,7 +1723,7 @@ class MLArenaClient:
                 `matchmaking_max_runs`). Editable on a running challenge.
                 Code challenges only: a file is scored once.
             matchmaking_interval_minutes: minutes between two rounds of
-                scored runs on the platform's schedule, 60..1440 (default
+                evaluation runs on the platform's schedule, 60..1440 (default
                 120). Read while `is_stop_after_deployment` is False.
                 Editable on a running challenge.
             matchmaking_max_runs: the most runs one round starts, 1..100
@@ -1734,12 +1734,12 @@ class MLArenaClient:
                 the participant's daily deploys. Read on a board ranked by
                 rating only; the staff's `add_challenge_match` ignores it.
                 Editable on a running challenge.
-            hide_agent_output_on_evaluation: hides the agent's output
-                (stdout, error text) from participants on evaluation runs;
-                test runs keep it; staff always read it (default False).
+            hide_agent_output_on_evaluation: hides the agent output (what
+                it printed, its error text) from participants on evaluation
+                runs; test runs keep it; staff always read it (default False).
                 Editable on a running challenge.
             deployment_nb_constraint_run, deployment_nb_initial_score_run:
-                the unscored check runs, then the scored runs, of each
+                the unscored test runs, then the evaluation runs, of each
                 deploy. A new code challenge has 2 and 10, a new file
                 challenge 0 and 1 (scoring the same file again gives the
                 same score; raise them when your env draws at random).
@@ -3112,7 +3112,7 @@ class MLArenaClient:
         after the 30 most recent. The rows are the same `RunResult` the
         submission status and the admin runs page serve, but served to the
         challenge's staff with the environment's error, its stdout and every agent's row
-        inline. Includes benchmark tests, deployment games and participant runs.
+        inline. Includes the scoring check's test runs, deployment runs and participant runs.
         A run's `added_by` says who added it outside the platform's schedule:
         `"participant"` (`add_match`), `"staff"` (`add_challenge_match`), None
         for a run the platform scheduled (a deploy's, a round's, a benchmark
@@ -3125,7 +3125,7 @@ class MLArenaClient:
 
     def add_challenge_match(self, challenge_id: int,
                             submission_ids: list[int]) -> dict:
-        """Add a match as the challenge's staff: one scored run of the
+        """Add a match as the challenge's staff: one evaluation run of the
         submissions you pick.
 
         Mirrors `POST /api/creator_challenge/challenge/{id}/runs`
@@ -3312,7 +3312,7 @@ class MLArenaClient:
         never refused for credits.
 
         `scored_by_another_revision=True` takes only the active submissions
-        whose last scored run was scored by other environment files than the
+        whose last evaluation run was scored by other environment files than the
         current ones: what an update of the env folder left on the old
         scoring (a submission scored before a change that was reverted is on
         the current files again and is left out). With `dry_run=True` this is
@@ -3683,7 +3683,7 @@ class MLArenaClient:
 
     def add_match(self, challenge_id: int, submission_id: int,
                   opponent_ids: list[int]) -> dict:
-        """Add a match: one scored run of your submission against the
+        """Add a match: one evaluation run of your submission against the
         opponents you pick.
 
         Mirrors `POST /api/submissions/challenge/{cid}/{sid}/runs`
@@ -4063,10 +4063,14 @@ class MLArenaClient:
           `number_of_runs`, `last_end_run_ts`, `action_time_max_sec`,
           `agent_metric_total_ram_max_bytes`, `agent_metric_vram_max_bytes`.
           Its rank is the board's: `leaderboard(cid, around=submission_id)`.
-        - `latest_run_failure` — the newest scored run when it failed
+        - `private_score`, `private_metrics` — its private evaluation's
+          result, None until the challenge's final board is shown unless
+          you are the challenge's staff.
+        - `latest_run_failure` — the newest evaluation run when it failed
           (`simulation_result_id`, `created_at_ts`, `job_status`,
           `job_error_type`, `env_error_type`, `agent_error_type`,
-          `agent_error_message`, `agent_output_hidden`), else None.
+          `agent_error_message`, `agent_output_hidden`), else None; a
+          private run is never it.
           `agent_output_hidden` is True when the challenge withholds the
           agent's error text of that run from you (an evaluation run with
           `hide_agent_output_on_evaluation` on, and you are not its staff):
@@ -4126,6 +4130,7 @@ class MLArenaClient:
     def submission_runs(self, submission_id: int, *,
                         deploy_id: int | None = None,
                         is_test: bool | None = None,
+                        is_private: bool | None = None,
                         offset: int = 0, limit: int = 20) -> dict:
         """The submission's runs, newest first, one page at a time.
 
@@ -4135,10 +4140,14 @@ class MLArenaClient:
         - `runs` — the page (`offset`, `limit` 1..100) of the runs that
           match, `total` the count of every run that matches. Both cover the
           last `retention_days` days only (the replay bucket's retention).
-        - `deploy_id` keeps one deploy attempt's runs (its validation and
-          first scored runs; the ids are `submission_deploys()`'s); an
+        - `deploy_id` keeps one deploy attempt's runs (its test runs and
+          first evaluation runs; the ids are `submission_deploys()`'s); an
           attempt of another submission is a 404. `is_test=True` keeps the
-          validation runs, `False` the others.
+          test runs, `False` the evaluation runs. `is_private=True` keeps
+          the private runs (`is_private` on each run), `False` the others.
+          A private run is listed only once the challenge's final board is
+          shown, or to the challenge's staff: before that,
+          `is_private=True` lists nothing (`total` 0).
         - Each run is a `RunResult`, the one run model every run list on the
           API serves: the job's own `job_status` (`pending` | `running` |
           `completed` | `failed` | `cancelled`), `job_started_at_ts`,
@@ -4200,8 +4209,9 @@ class MLArenaClient:
         is not this submission's, and for a `public` reader: they quote the
         owner's own traceback and stdout. They are None too on an evaluation
         run of a challenge that hides the agent output
-        (`hide_agent_output_on_evaluation`) when you are not its staff, and
-        that row's `agent_output_hidden` is then True; test runs keep them,
+        (`hide_agent_output_on_evaluation`) and on every private run when you
+        are not its staff, and that row's `agent_output_hidden` is then
+        True; test runs keep them,
         and the challenge's staff always read them. `env_error_message` and
         `env_stdout_logs` belong to the challenge's staff and are None
         here. Timestamps are ISO-8601 UTC with a `Z`.
@@ -4211,6 +4221,8 @@ class MLArenaClient:
             params["deploy_id"] = deploy_id
         if is_test is not None:
             params["is_test"] = "true" if is_test else "false"
+        if is_private is not None:
+            params["is_private"] = "true" if is_private else "false"
         resp = self._request("GET",
             self._url(f"/submissions/submission/{submission_id}/runs"),
             headers=self._headers(),
@@ -4315,6 +4327,8 @@ class MLArenaClient:
         `replays` are public `ReplayRun` rows, the public subset of the
         `RunResult` that `submission_runs()` serves,
         under the same keys: `simulation_result_id`, `created_at_ts`,
+        `is_private` (a private run, listed once the challenge's final board
+        is shown or to its staff; never the benchmark's),
         `env_nb_steps`, `replay` = `{render_format, signed_url,
         render_size_bytes}` and `submission_results`, one per seat with
         `id`, `submission_id`, `is_benchmark`, `submission_name`, `user_name`,
@@ -4508,9 +4522,9 @@ class MLArenaClient:
         A `submission_id` of another challenge than `challenge_id` raises
         `SubmissionError` on the first poll.
 
-        Note: this does NOT stream pod stdout. Your agent's stdout of a run
-        is `agent_stdout_logs` on your `submission_results` row (from
-        `submission_runs()`). A run's `replay`
+        Note: this does NOT stream the agent output. The agent's output of a
+        run (`agent_stdout_logs`, `agent_error_message`) is on your
+        `submission_results` row (from `submission_runs()`). A run's `replay`
         holds its replay (frames, a video or a still), not logs: save it
         with `download_replay(run, dest_dir)`.
 
@@ -4862,13 +4876,23 @@ class MLArenaClient:
                     aggregate: str | None = None,
                     me: bool = False, q: str | None = None,
                     window: int | None = None, offset: int | None = None,
-                    around: int | None = None):
+                    around: int | None = None, board: str | None = None):
         """Get the leaderboard for a challenge.
 
         Mirrors `GET /api/leaderboard/challenge/{id}` (`leaderboard.py`) with
         the query keys the console sends — `limit` (here `top`), `offset`,
-        `aggregate`, `me`, `around`, `q`, `window` — each sent only when
-        passed.
+        `aggregate`, `me`, `around`, `q`, `window`, `board` — each sent only
+        when passed.
+
+        - ``board``: ``"public"`` ranks on `score`, ``"private"`` on the
+          private evaluation's `private_score`. Left out, the server serves
+          the final board: the private one once the challenge shows its
+          final board, else the public one; the envelope says which in
+          `board`, and `is_final_board_shown` the challenge's switch.
+          ``board="private"`` before the final board is shown is the
+          staff's only: anyone else gets a `PermissionDeniedError` (403,
+          `reason` ``"final_board_hidden"``). On the private board a row
+          with no `private_score` holds no rank (`rank` None).
 
         - ``aggregate="user"`` (the default, as on the console): one row per
           participant — their best active submission, a team's best for a
@@ -4921,14 +4945,19 @@ class MLArenaClient:
         **The `challenge` block** — what every row shares, served once:
         `challenge_id`, `metrics` (the MetricSpec declaration, see the README
         "Metrics" section), `window_days` (None unless the board also folds
-        a rolling window), `has_gpu` and `kernel_version`. The spec with `is_ranking` is what
+        a rolling window), `has_gpu`, `kernel_version` and
+        `private_evaluation_supported` (whether the challenge takes a
+        private evaluation). The spec with `is_ranking` is what
         the board ranks on; its ``order`` says which way (``"desc"``: higher
         is better, ``"asc"``: lower is better).
 
         **Columns** — the backend's own names, one set with the console:
         `rank`, `username`, `avatar_key`, `submission_id`,
-        `submission_name`, `score` (the ranking spec's value; None =
-        unranked), `score_ci95`, `n_episodes_total`, `elo_variance`,
+        `submission_name`, `score` (the ranking spec's value on the public
+        board, whichever board is served; None = unranked),
+        `private_score` and `private_metrics` (the private board's values,
+        None until the final board is shown unless you are the challenge's
+        staff), `score_ci95`, `n_episodes_total`, `elo_variance`,
         `number_of_runs`, `created_at_ts` and `last_end_run_ts` (ISO-8601
         UTC with a `Z`), `is_my_submission` (your row: your submission or
         your team's), `can_open` (whether you may read the row's submission
@@ -4942,7 +4971,9 @@ class MLArenaClient:
         ``course_context["names_withheld"]`` (see above). With pandas, each row's `metrics`
         (`{key: value}`) becomes one column per declared key, named by the
         key, and — when `window_days` is set — its `metrics_window` becomes
-        one `metrics_window_<key>` column per key. Rows come in server rank
+        one `metrics_window_<key>` column per key; its `private_metrics`
+        becomes one `private_metrics_<key>` column per key (None when the
+        row has none or it is not yours to read). Rows come in server rank
         order.
 
         **Ties.** Equal scores share a rank (1, 1, 3). On a board whose
@@ -4974,6 +5005,8 @@ class MLArenaClient:
             params["around"] = around
         if q:
             params["q"] = q
+        if board is not None:
+            params["board"] = board
         params = params or None
         # The route is public, but it answers differently to the caller it
         # can identify: `is_my_submission`, the names of a course's board to
@@ -8601,10 +8634,11 @@ def _to_dataframe(data):
 
 def _leaderboard_records(envelope: dict) -> list[dict]:
     """The board's rows with `metrics` spread into one column per declared
-    key and, on a windowed board, `metrics_window` into one
+    key, `private_metrics` into one `private_metrics_<key>` column per key
+    and, on a windowed board, `metrics_window` into one
     `metrics_window_<key>` column per key.
 
-    A row's `metrics` is None while it has no scored run; otherwise it holds
+    A row's `metrics` is None while it has no evaluation run; otherwise it holds
     every declared key (the backend's contract), so a missing key is a drift
     and raises KeyError. A declared key that equals a row column would
     silently overwrite it, so it raises instead.
@@ -8615,9 +8649,10 @@ def _leaderboard_records(envelope: dict) -> list[dict]:
     records = []
     for leader in envelope["leaders"]:
         record = {k: v for k, v in leader.items()
-                  if k not in ("metrics", "metrics_window")}
+                  if k not in ("metrics", "metrics_window", "private_metrics")}
         values = leader["metrics"]
         window = leader["metrics_window"]
+        private = leader["private_metrics"]
         for key in keys:
             if key in record:
                 raise MLArenaError(
@@ -8625,6 +8660,13 @@ def _leaderboard_records(envelope: dict) -> list[dict]:
                     "the row column of the same name"
                 )
             record[key] = None if values is None else values[key]
+            private_column = f"private_metrics_{key}"
+            if private_column in keys:
+                raise MLArenaError(
+                    f"leaderboard: declared metric key {private_column!r} "
+                    f"collides with the private column of {key!r}"
+                )
+            record[private_column] = None if private is None else private[key]
             if windowed:
                 record[f"metrics_window_{key}"] = (
                     None if window is None else window[key]

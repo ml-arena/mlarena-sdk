@@ -85,6 +85,23 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   `df.attrs["total_ranked"]`, the ranked rows' count (`total` still counts
   every row); `challenge()` and `creator_challenge()` carry
   `is_final_board_shown`.
+- **`leaderboard(cid, board="public" | "private")`**: picks the board;
+  left out, the server serves the final board, and the envelope's `board`
+  says which (`is_final_board_shown` beside it). A published SDK that sends
+  no `board` therefore gets the final board's ranks: once a challenge shows
+  its final board, its rows rank on the private results while their
+  `score` is still the public score, with `private_score` beside it.
+  `board="private"` before the final board is shown is a
+  `PermissionDeniedError` (403, `reason` `final_board_hidden`) unless you
+  are the challenge's staff. Rows carry `private_score` and
+  `private_metrics` (DataFrame columns `private_metrics_<key>`), None until
+  the final board is shown unless you are staff; `challenge` carries
+  `private_evaluation_supported`. `submission()` carries `private_score` and
+  `private_metrics` the same way, and `submission_runs(sid, is_private=True)`
+  lists the private runs (none before the final board is shown, unless you
+  are staff); a private run's agent output is never served to a
+  participant, and it is never `latest_run_failure`. `replays()` rows carry
+  `is_private`.
 
 ## 4.37.0 — the agent's bar above the conversation
 
@@ -112,7 +129,7 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
 
 - **`update_settings(cid, hide_agent_output_on_evaluation=True)`** (code
   challenges, editable on a running challenge): participants no longer read
-  their agent's output (stdout, error text) on evaluation runs; test runs
+  their agent output (what it printed, its error text) on evaluation runs; test runs
   keep it, and the challenge's staff always read it. A participant's
   `submission_runs()` row then has `agent_stdout_logs` and
   `agent_error_message` None with `agent_output_hidden: True`, and so does
@@ -200,7 +217,7 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
 ## 4.34.0 — added matches; the rounds of a board kept running
 
 - **`add_match(challenge_id, submission_id, opponent_ids)`**: a participant
-  adds a scored run of their submission against the opponents they pick
+  adds an evaluation run of their submission against the opponents they pick
   (`POST /api/submissions/challenge/{cid}/{sid}/runs`). `opponent_ids` holds
   one id per other seat of a run: any active submission of the challenge
   but its benchmark, your own other submissions and your teammates'
@@ -882,7 +899,7 @@ Requires a platform at Alembic `c9f3a7b1d5e8` or later for the env-update method
   for byte), and the history of the env folder (what changed it, who, when,
   the benchmark's verdict, live / previous / reverted).
 - **`clean_redeploy_all(id, scored_by_another_revision=True)`.** Re-scores
-  only the active submissions whose last scored run was scored by other
+  only the active submissions whose last evaluation run was scored by other
   files than the current ones; with `dry_run=True`, their count.
 - **`source_revision` has more values.** On a challenge's `environment`, a
   bundle reply and the history: `provider` may be `"platform"` (then
@@ -2591,10 +2608,10 @@ Create a client. `api_key` is the full `mlk_<scope>_<lookup>_<secret>` token, `c
 - `client.submission(submission_id)` — the submission as its page reads it: the status block (see below), `owner`, `team`, `viewer_role`, `agent_runtime`, `latest_deploy`, `queue_info`, its board numbers and `latest_run_failure`. Readable by its owner, a teammate, the challenge's staff, the owner's teacher, and anyone signed in when it is public.
 - `client.update_submission(submission_id, *, submission_name=None, is_public=None)` — rename it, publish or unpublish it (owner only).
 - `client.rename_submission(submission_id, name)`, `client.set_submission_visibility(submission_id, is_public)` — the two halves of `update_submission`. Public opens its code, runs and replays to anyone signed in.
-- `client.submission_runs(submission_id, *, deploy_id=None, is_test=None, offset=0, limit=20)` — its runs of the last `retention_days` days (364: the replay bucket keeps a replay 365 days), newest first, paged, each with its signed replay URL; `deploy_id` keeps one attempt's runs.
+- `client.submission_runs(submission_id, *, deploy_id=None, is_test=None, is_private=None, offset=0, limit=20)` — its runs of the last `retention_days` days (364: the replay bucket keeps a replay 365 days), newest first, paged, each with its signed replay URL; `deploy_id` keeps one attempt's runs.
 - `client.submission_deploys(submission_id)` — every deploy attempt, newest first.
 - `client.submission_deploy_status(challenge_id, submission_id)` — your two deploy quotas, and `can_add_match`.
-- `client.add_match(challenge_id, submission_id, opponent_ids)` — a scored run of your submission against the opponents you pick (one per other seat, any active submission of the challenge but its benchmark); one deploy of your daily quota; a board ranked by rating whose staff leave added matches on. Returns the queued run (`added_by == "participant"`).
+- `client.add_match(challenge_id, submission_id, opponent_ids)` — an evaluation run of your submission against the opponents you pick (one per other seat, any active submission of the challenge but its benchmark); one deploy of your daily quota; a board ranked by rating whose staff leave added matches on. Returns the queued run (`added_by == "participant"`).
 - `client.tail_logs(challenge_id, submission_id, follow=False, poll_sec=5.0, timeout_sec=None)` — generator of status / run lines; stops on `is_settled`, emits a line only when what it says changed, and raises `SubmissionError` if `timeout_sec` runs out.
 - `client.status(submission_id=None)` — `submission()`, by default of the last submission.
 
@@ -2663,7 +2680,7 @@ yours; a run's `job_error_message` is `None` unless you are the challenge's
 staff. A failed `latest_deploy` names who its verdict blames in
 `failure_owner` (`participant` | `challenge` | `platform`); every attempt
 is in `submission_deploys()`, and its runs stay readable once it has failed.
-`submission()["latest_run_failure"]` names the newest scored run's failure
+`submission()["latest_run_failure"]` names the newest evaluation run's failure
 under the same names: `agent_error_type` / `agent_error_message`.
 
 ### Runners (DockerImageAgentRuntime, user scope)
@@ -2989,7 +3006,7 @@ was started once (its exercises are registered then).
 
 ### Leaderboard
 
-- `client.leaderboard(challenge_id=None, top=None, *, aggregate=None, me=False, q=None, window=None, offset=None, around=None)` — defaults to last challenge. The backend serves one envelope, `{challenge, total, leaders, me, matches}` (+ `course_context` on a course challenge); with pandas the call returns `leaders` as a DataFrame in rank order and every other key on `df.attrs`, without pandas the envelope dict as served.
+- `client.leaderboard(challenge_id=None, top=None, *, aggregate=None, me=False, q=None, window=None, offset=None, around=None, board=None)` — defaults to last challenge. The backend serves one envelope, `{challenge, total, leaders, me, matches}` (+ `course_context` on a course challenge); with pandas the call returns `leaders` as a DataFrame in rank order and every other key on `df.attrs`, without pandas the envelope dict as served.
   - `df.attrs["challenge"]` — what every row shares: `challenge_id`, `metrics` (the declaration, see [Metrics](#metrics)), `window_days`, `has_gpu`. `df.attrs["metrics"]` is the same declaration.
   - Columns — the backend's names: `rank`, `username`, `avatar_key`, `submission_id`, `submission_name`, `score` (the ranking spec's value, `None` = unranked), `score_ci95`, `n_episodes_total`, `elo_variance`, `number_of_runs`, `created_at_ts`, `last_end_run_ts`, `is_my_submission`, `team_id`, `team_name`, `team_members`, `action_time_max_sec`, `agent_metric_total_ram_max_bytes`, `agent_metric_vram_max_bytes`, `is_public` (`None` when the row is not yours to know) and, through a course with a bar, `passed`; then **one column per declared key** (the row's `metrics[key]`) and, when `window_days` is set, one `metrics_window_<key>` column per key (the same fold over the last `window_days` days). On a chat challenge `score` (and the `loot` column) is the team's euro total. Without pandas the rows keep `metrics` / `metrics_window` as `{key: value}` dicts.
   - `aggregate="user"` — one row per participant (their best submission, a team's best for a team); the backend's default when `aggregate` is omitted, as on the console. `aggregate="submission"` — every ranked submission is a row.

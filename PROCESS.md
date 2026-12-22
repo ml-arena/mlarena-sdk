@@ -108,8 +108,8 @@ Payloads are returned as served (dicts under the backend's names; the shapes are
 
 ### Boards
 
-- **`leaderboard(challenge_id, top=None, *, aggregate=None, me=False, q=None, window=None, offset=None, around=None)`** sends only the passed keys; without `aggregate` the server serves `user` (one row per participant), as the console asks.
-- It returns the envelope's `leaders` as a DataFrame with every other key (`challenge`, `total`, `me`, `around`, `matches`, `course_context`) on `df.attrs`, or the envelope dict without pandas. Each row's `metrics` becomes one column per declared key and, with a window, one `metrics_window_<key>` column per key (`_leaderboard_records`); `df.attrs["metrics"]` is the declaration; a declared key equal to a row column raises.
+- **`leaderboard(challenge_id, top=None, *, aggregate=None, me=False, q=None, window=None, offset=None, around=None, board=None)`** sends only the passed keys; without `aggregate` the server serves `user` (one row per participant), as the console asks, and without `board` the final board (the envelope's `board`).
+- It returns the envelope's `leaders` as a DataFrame with every other key (`challenge`, `board`, `is_final_board_shown`, `total`, `me`, `around`, `matches`, `course_context`) on `df.attrs`, or the envelope dict without pandas. Each row's `metrics` becomes one column per declared key, its `private_metrics` one `private_metrics_<key>` column per key and, with a window, its `metrics_window` one `metrics_window_<key>` column per key (`_leaderboard_records`); `df.attrs["metrics"]` is the declaration; a declared key equal to a row column raises.
 - A course challenge's board is its class. When `course_context["names_withheld"]` is true (a public course the caller is not a member of) the identifying columns are None and `q` / `around` are refused; a private course's board is its members' only (404). The SDK passes both through.
 
 ### Chat and exercise challenges
