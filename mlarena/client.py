@@ -968,8 +968,9 @@ class MLArenaClient:
         could not answer for the draft (its files could not be read, it is
         incomplete, or computing the list failed).
 
-        `courses`: the courses you own or assist on, archived ones included.
-        A row carries `id`, `name`, `code`, `slug`, `visibility`,
+        `courses`: the courses you own or assist on, archived ones included,
+        the ones still open first. A row carries `id`, `name`, `code`, `slug`,
+        `visibility`,
         `start_date`, `end_date`, `archived_at_ts`, `single_challenge_id`
         (the id of the course's only challenge when the course holds exactly
         one module, one challenge and no lesson, else None: the course is
@@ -1010,9 +1011,10 @@ class MLArenaClient:
         challenge whose owner has no credits left: its matchmaking and
         data-feed batches are skipped; `challenge_id`, `challenge_name`,
         `owner_username`). Then `deploy_failed_submissions` (a `started`
-        challenge with submissions whose deploy failed: the count and its
-        split by owner), `draft_blocked` (a draft whose `start_blockers`
-        include a platform conflict — `platform_conflict` true: its machine
+        challenge with submissions whose deploy failed in the last 7 days:
+        `deploy_failed_submissions_7d` and its split by owner,
+        `deploy_failed_submissions_7d_by_owner`), `draft_blocked` (a draft
+        whose `start_blockers` include a platform conflict — `platform_conflict` true: its machine
         or queue, its size against the machine's ceilings, its image rows,
         its owner's limit of started challenges or exercise sets, its
         owner's credits;
@@ -1049,9 +1051,10 @@ class MLArenaClient:
         (a `user` key is refused: `PermissionDeniedError`). The rows are
         always your own, an admin's too. Returns `{"courses", "challenges"}`,
         each your own first, then the ones you assist, each group newest
-        first (courses: latest `start_date` first); a course's challenges
-        come in the course's content order (module by module, then their
-        place in the module; a challenge in no module last).
+        first (courses: latest `start_date` first, the ones still open before
+        the ones that ended); a course's challenges come in the course's
+        content order (module by module, then their place in the module; a
+        challenge in no module last).
 
         `courses`: the courses you own or assist on, archived ones left out.
         A row is `{id, name, code, slug, visibility, archived_at_ts, role,
@@ -6700,8 +6703,8 @@ class MLArenaClient:
         `{challenge, due_at_ts, status, past_due, due_soon}`: the earliest-due of your progress
         cells still `todo` (the cell `my_progress()` serves) on a challenge
         that takes submissions (never a paused one, though it is still
-        `todo`), an overdue one first, ties in course order; None when there
-        is no such cell with a due date.
+        `todo`), a late one only when none is ahead, ties in course order;
+        None when there is no such cell with a due date.
         Returns a DataFrame if pandas is installed, else a list of dicts.
 
         A challenge's course is `challenge(id)["course_id"]` (4.23.0 removed

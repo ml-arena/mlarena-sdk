@@ -66,6 +66,18 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   exists (a refused upload, a deploy over your daily quota) carries
   `err.submission_id` and says how to deploy or delete it.
 
+## 4.49.0 — a teacher's lists speak of now
+
+- **`workspace()`'s `attention`**: a `deploy_failed_submissions` item is raised
+  for the failures of the last 7 days only. It carries
+  `deploy_failed_submissions_7d` and `deploy_failed_submissions_7d_by_owner`, in
+  place of `deploy_failed_submissions` and `deploy_failed_submissions_by_owner`;
+  the challenge's `counters` keep those two, every failure counted.
+- **`workspace()["courses"]` and `staffed()["courses"]`** list the courses still
+  open first, then the ones that ended.
+- **`list_courses()`'s `next_due`** is a late hand-in only when none is ahead: on a
+  course that ended, a challenge its teacher extended comes first.
+
 ## 4.48.0 — buy credits
 
 Buying is open to a few accounts for now. Nothing is renamed or removed.

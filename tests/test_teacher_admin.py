@@ -126,8 +126,8 @@ def test_workspace_is_one_read_of_the_author_route():
         challenges=[_workspace_challenge(4, "Churn")],
         courses=[_workspace_course(1, "RL", "owner")],
         attention=[{"kind": "deploy_failed_submissions", "challenge_id": 4,
-                    "challenge_name": "Churn", "deploy_failed_submissions": 1,
-                    "deploy_failed_submissions_by_owner": {
+                    "challenge_name": "Churn", "deploy_failed_submissions_7d": 1,
+                    "deploy_failed_submissions_7d_by_owner": {
                         "participant": 1, "challenge": 0, "platform": 0, "unattributed": 0}}],
     )
     for scope in ("creator", "teacher"):
