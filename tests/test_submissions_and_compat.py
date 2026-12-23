@@ -2027,7 +2027,7 @@ _NO_CREDITS_409 = {
     "active_submission_limits": _DEPLOY_409["active_submission_limits"],
     "participant_credits": {"free_credits": "500.0000", "free_credits_used": "500.0000",
                             "free_credits_left": "0.0000", "own_balance": "0.0000",
-                            "can_spend": False},
+                            "can_spend": False, "can_buy_credits": False},
 }
 
 

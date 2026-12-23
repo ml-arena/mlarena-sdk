@@ -3811,7 +3811,8 @@ class MLArenaClient:
           participant), `free_credits_used`, `free_credits_left` (below 0 when
           your last free run cost more than was left), `own_balance` (your own
           credits, `credits()["participation"]["balance"]`), four-decimal
-          strings, and `can_spend`. With `can_spend` False a deploy and an
+          strings, `can_spend` and `can_buy_credits` (whether `buy_credits()`
+          is open to you). With `can_spend` False a deploy and an
           added match are refused, and your submissions sit out of the
           scheduled runs. None where no credit is asked of you: a course
           challenge, a challenge with a prize (its host pays every run), a
@@ -6450,14 +6451,16 @@ class MLArenaClient:
         (`submission_deploy_status()["participant_credits"]`), then pay their
         own runs. A balance pays every machine.
 
-        Returns `{"allowance", "hosting", "participation"}`. `allowance` is
+        Returns `{"allowance", "hosting", "participation", "packs"}`. `allowance` is
         the free allowance your monthly grants are: `teacher` when your email
         is at a certified institution's domain, else `trial` (read now: a
         domain certified mid-month shows `teacher` while this month's grant is
         still the trial's). `hosting` is the balance that pays for your
         challenges, `participation` the one that pays your own runs on open
-        challenges once your free credits there are used (0 until an admin
-        grants you some). Each is `{balance, overrun, full_grant,
+        challenges once your free credits there are used (0 until you buy a
+        pack or an admin grants you some). `packs` is what `buy_credits()`
+        sells you, each `{pack, credits, price_eur_cents}`, and `[]` when
+        buying is not open to your account. Each balance is `{balance, overrun, full_grant,
         monthly_grant, pct_used, alert_pct, grants}`. `monthly_grant` is what
         this month's free grant holds (`"0.0000"` when there is none, always
         on `participation`), and `balance` is negative while there is an
@@ -6472,15 +6475,30 @@ class MLArenaClient:
         note, created_at_ts, is_active}`, `kind` being `monthly` (the free
         allowance, one grant each calendar month, expiring at the next),
         `entry` (what an account created before the monthly grant started
-        with) or `admin`. With `hosting` at 0 or below, the owner's
+        with), `purchase` (a pack you bought, never expiring) or `admin`.
+        With `hosting` at 0 or below, the owner's
         challenges are on hold: their queued runs wait, their chat and
         exercise pods stop, and new work is refused until a grant.
         Amounts are four-decimal strings (`"5000.0000"`): parse them with
         `decimal.Decimal`. The first read creates the hosting balance, and
-        the first read of a month writes its monthly grant. More credits come
-        from an admin.
+        the first read of a month writes its monthly grant. With no `packs`,
+        more credits come from an admin.
         """
         return self._json_call("GET", "/credits", error_label="credits")
+
+    def buy_credits(self, pack: str) -> str:
+        """The address of the payment page for a pack of credits: open it in a
+        browser to pay.
+
+        Mirrors `POST /api/credits/checkout`. `pack` is the `pack` of one of
+        `credits()["packs"]` (`small`, `medium`, `large`; 400 on another).
+        Nothing is charged by this call. Once the page is paid, the credits
+        are on `credits()["participation"]`, for ever. 403 when buying is not
+        open to your account.
+        """
+        return self._json_call(
+            "POST", "/credits/checkout", json_body={"pack": pack}, error_label="buy_credits",
+        )["url"]
 
     def credit_usage(self, group_by: str, since: str | None = None,
                      course_id: int | None = None,

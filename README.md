@@ -66,6 +66,19 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   exists (a refused upload, a deploy over your daily quota) carries
   `err.submission_id` and says how to deploy or delete it.
 
+## 4.48.0 — buy credits
+
+Buying is open to a few accounts for now. Nothing is renamed or removed.
+
+- **`buy_credits(pack)`** returns the address of the payment page for a pack:
+  open it in a browser. Once paid, the credits are on
+  `credits()["participation"]` and never expire.
+- **`credits()["packs"]`**: the packs you can buy, each `{pack, credits,
+  price_eur_cents}`, `[]` when buying is not open to your account. A pack you
+  bought is a grant of kind `purchase`.
+- **`participant_credits`** and **`my_credits`** (a challenge's) carry
+  `can_buy_credits`.
+
 ## 4.47.0 — a submission can be a folder
 
 On a code challenge an agent may hold packages and data in folders: `agent.py`

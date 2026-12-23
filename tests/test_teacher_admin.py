@@ -624,6 +624,14 @@ def test_credits_reads_the_two_balances():
     _expect((rec.last["method"], rec.last["path"]) == ("GET", "/credits"), rec.last)
 
 
+def test_buy_credits_returns_the_payment_page_of_the_pack():
+    page = "https://checkout.stripe.com/c/pay/cs_test_1"
+    c, rec = make_client(lambda *_: (200, {"url": page}))
+    _expect(c.buy_credits("small") == page, rec.last)
+    _expect((rec.last["method"], rec.last["path"]) == ("POST", "/credits/checkout"), rec.last)
+    _expect(rec.last["json"] == {"pack": "small"}, rec.last["json"])
+
+
 def test_credit_usage_sends_only_what_was_given():
     c, rec = make_client(lambda *_: (200, {"rows": []}))
     c.credit_usage("kind")
