@@ -1576,6 +1576,7 @@ class MLArenaClient:
                         max_upload_size_bytes: int | None = None,
                         max_upload_files: int | None = None,
                         max_active_submissions_per_participant: int | None = None,
+                        daily_deploy_limit: int | None = None,
                         submission_filename: str | None = None,
                         agent_max_time_per_step_second: float | None = None,
                         simulation_max_steps: int | None = None,
@@ -1658,7 +1659,8 @@ class MLArenaClient:
         (`available_kinds()[i]["capabilities"]`) are refused with 400 —
         `runs` (simulation_timeout_sec, the
         deployment_nb_* runs), `submission_upload` (max_upload_size_bytes,
-        max_upload_files, max_active_submissions_per_participant),
+        max_upload_files, max_active_submissions_per_participant,
+        daily_deploy_limit),
         `submission_filename`, `elo` (a `metrics` spec with
         `agg: "rating"`),
         `episode_budget_brackets`, `run_limits`, `agent_containers`
@@ -1727,6 +1729,9 @@ class MLArenaClient:
                 evaluation runs on the platform's schedule, 60..1440 (default
                 120). Read while `is_stop_after_deployment` is False.
                 Editable on a running challenge.
+            daily_deploy_limit: how many deploys one person or team may
+                start on the challenge in 24 hours, 1..100 (default 2); an
+                added match uses one. Editable on a running challenge.
             matchmaking_max_runs: the most runs one round starts, 1..100
                 (default 10). Read while `is_stop_after_deployment` is False.
                 Editable on a running challenge.
@@ -1839,6 +1844,7 @@ class MLArenaClient:
             "max_upload_files": max_upload_files,
             "max_active_submissions_per_participant":
                 max_active_submissions_per_participant,
+            "daily_deploy_limit": daily_deploy_limit,
             "submission_filename": submission_filename,
             "agent_max_time_per_step_second": agent_max_time_per_step_second,
             "simulation_max_steps": simulation_max_steps,
@@ -3654,7 +3660,8 @@ class MLArenaClient:
         A refusal is a 409 raised as `SubmissionError`: the submission is not
         in a deployable state (`.body` is `{"error"}`), your team changed
         while the deploy was starting (`.body` is `{"error"}`: send it
-        again), the daily deploy quota is used up or the participant
+        again), the challenge's daily deploys are used up (one count for a
+        team, `daily_deploy_limit` in 24 hours) or the participant
         already holds `max_active_submissions` slots. For a quota refusal
         the body, on the error's `.body`, is `{"error", "deployment_limits",
         "active_submission_limits"}` — the same two blocks
@@ -3678,14 +3685,15 @@ class MLArenaClient:
         return resp.json()
 
     def submission_deploy_status(self, challenge_id: int, submission_id: int) -> dict:
-        """Read the two deploy quotas of a submission's owner.
+        """Read the two deploy quotas of a submission's participant (its
+        owner, or their whole team) on the challenge.
 
         Mirrors `GET /api/submissions/challenge/{cid}/{sid}/deploy`
         (`deploy.py`).
 
         - `deployment_limits` — `daily_deploy_limit`, `daily_deploys_used`,
-          `daily_deploys_remaining`, `next_deploy_available_at`, `can_deploy`.
-          The same block `my_submissions()` returns.
+          `daily_deploys_remaining`, `next_deploy_available_at`, `can_deploy`,
+          counted on this challenge.
         - `active_submission_limits` — `max_active_submissions`,
           `active_submissions_count`, `active_submissions_remaining`.
           `active_submissions_count` counts the participant's (or their
@@ -3728,8 +3736,8 @@ class MLArenaClient:
         benchmark, whoever owns it (your other submissions and your
         teammates' included; `leaderboard(cid, aggregate="submission")`
         lists them). The match is scored and rated like any run of the
-        challenge and spends one deploy of your daily quota
-        (`submission_deploy_status()["deployment_limits"]`, shared with
+        challenge and spends one of the challenge's daily deploys, a count
+        your team shares (`submission_deploy_status()["deployment_limits"]`, shared with
         `deploy_submission`). Returns the queued run (201), the
         `RunResult` of `submission_runs()`, with `added_by ==
         "participant"`; it waits in the queue like a deploy's runs, also
@@ -4072,7 +4080,8 @@ class MLArenaClient:
           first deploy. `initiated_by` says who started it: `participant`
           (you, `deploy_submission`), `staff` (the challenge staff's
           `clean_redeploy_submission`) or `operator`; only `participant`
-          attempts spend your daily deploy quota.
+          attempts spend the challenge's daily deploys, a count your team
+          shares.
           `failure_owner` says who a `failed` attempt's verdict blames:
           `participant` (your code or file), `challenge` (the challenge's
           env, or the challenge changed under the attempt) or `platform`
@@ -4308,8 +4317,8 @@ class MLArenaClient:
         team, your teammates' (a team is one participant). Returns
         `submissions`, `started_submissions_count` (how many of *your own*
         submissions are `active`; a teammate's is not counted) and
-        `deployment_limits` (the same quota block `submission_deploy_status`
-        serves). Each row carries `id`, `submission_name`, `challenge_id`,
+        `course_cells`. The daily deploys left are per challenge:
+        `submission_deploy_status()`. Each row carries `id`, `submission_name`, `challenge_id`,
         `challenge_name`, `course_id`, `course_name`, `course_slug` (the
         challenge's course; all three None for an open challenge),
         `kernel_version`, `capabilities` (the kind's flags, as

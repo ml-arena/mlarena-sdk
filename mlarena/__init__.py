@@ -20,7 +20,7 @@ from mlarena.exceptions import (
 )
 from mlarena.metrics import format_metric
 
-__version__ = "4.41.0"
+__version__ = "4.42.0"
 
 
 def connect(

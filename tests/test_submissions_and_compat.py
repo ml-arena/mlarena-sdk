@@ -1503,6 +1503,13 @@ def test_leaderboard_without_pandas_keeps_the_metrics_dicts():
     assert out["leaders"][0]["metrics"]["crps"] == 0.2
 
 
+def test_update_settings_daily_deploy_limit_key():
+    c, rec = make_client(scope="creator")
+    c.update_settings(4, daily_deploy_limit=5)
+    assert rec.last["path"] == "/creator_challenge/challenge/4/settings"
+    assert rec.last["json"] == {"daily_deploy_limit": 5}
+
+
 def test_update_settings_max_active_submissions_key():
     c, rec = make_client(scope="creator")
     c.update_settings(4, max_active_submissions_per_participant=3)
@@ -2088,7 +2095,7 @@ def test_my_submissions_route_and_shape():
     c, rec = make_client(lambda *_: (200, {
         "submissions": [{"id": 11, "challenge_id": 4}],
         "started_submissions_count": 1,
-        "deployment_limits": {"daily_deploys_remaining": 3},
+        "course_cells": [],
     }))
 
     out = c.my_submissions()
@@ -2096,7 +2103,7 @@ def test_my_submissions_route_and_shape():
     assert rec.last["method"] == "GET"
     assert rec.last["path"] == "/submissions/mine"
     assert rec.last["params"] == {}
-    assert out["deployment_limits"]["daily_deploys_remaining"] == 3
+    assert set(out) == {"submissions", "started_submissions_count", "course_cells"}
 
     c.my_submissions(challenge_id=4)
     assert rec.last["params"] == {"challenge_id": 4}
