@@ -3684,8 +3684,8 @@ class MLArenaClient:
         """Upload (or overwrite) a single file in an existing submission.
 
         The file is stored under its basename, so the name matters: a
-        ``file_v1`` challenge accepts exactly the file it configured, and
-        anything else is rejected with ``"<name> file not found"``. Read the
+        ``file_v1`` challenge scores the one file it configured, and refuses
+        anything else with a sentence that names that file. Read the
         name from ``challenge(challenge_id)["entry_filename"]`` rather than
         assuming ``submission.csv`` — a challenge may ask for ``pitch.txt`` or
         ``submission.csv.gz``; on a code challenge it is ``agent.py``, plus any
