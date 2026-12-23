@@ -1997,6 +1997,40 @@ def test_a_refused_deploy_carries_the_servers_limits():
         assert isinstance(exc, mlarena.MLArenaError)
 
 
+_NO_CREDITS_409 = {
+    "error": ("No credits left for this challenge: your free credits are used up "
+              "and you have no credits of your own."),
+    "deployment_limits": {**_DEPLOY_409["deployment_limits"], "daily_deploys_used": 1,
+                          "daily_deploys_remaining": 4, "can_deploy": True},
+    "active_submission_limits": _DEPLOY_409["active_submission_limits"],
+    "participant_credits": {"free_credits": "500.0000", "free_credits_used": "500.0000",
+                            "free_credits_left": "0.0000", "own_balance": "0.0000",
+                            "can_spend": False},
+}
+
+
+@pytest.mark.parametrize("call", [
+    lambda c: c.deploy_submission(4, 11),
+    lambda c: c.add_match(4, 11, [12]),
+])
+def test_a_refusal_for_credits_says_what_the_participant_has_left(call):
+    """An open challenge refuses a deploy and an added match with one body."""
+    c, _ = make_client(lambda *_: (409, _NO_CREDITS_409))
+    with pytest.raises(SubmissionError) as info:
+        call(c)
+    assert _NO_CREDITS_409["error"] in str(info.value)
+    assert info.value.status_code == 409
+    assert info.value.body["participant_credits"] == _NO_CREDITS_409["participant_credits"]
+
+
+def test_what_a_participant_has_to_spend_is_read_as_served():
+    credits = _NO_CREDITS_409["participant_credits"]
+    c, _ = make_client(lambda *_: (200, {"participant_credits": credits}))
+    assert c.submission_deploy_status(4, 11)["participant_credits"] == credits
+    c, _ = make_client(lambda *_: (200, {"id": 4, "my_credits": credits}))
+    assert c.challenge(4)["my_credits"] == credits
+
+
 def test_every_http_refusal_carries_status_code_and_body():
     """401 / 403 / 404 / other: the same two attributes, the same messages."""
     for code, cls, message in (

@@ -61,6 +61,28 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.44.0 — a participant's credits on an open challenge
+
+An open challenge gives each participant free credits. Once they are used, your
+runs are paid from your own credits, and with none of those a deploy or an
+added match is refused. Inside a course nothing changes: a student is never
+asked for a credit.
+
+- **`submission_deploy_status(challenge_id, submission_id)["participant_credits"]`**
+  and **`challenge(challenge_id)["my_credits"]`**: `{free_credits,
+  free_credits_used, free_credits_left, own_balance, can_spend}`, None where no
+  credit is asked of you. With `can_spend` False your submissions also sit out
+  of the scheduled runs.
+- A refused **`deploy_submission()`** or **`add_match()`** is a `SubmissionError`
+  (409) whose `err.body["participant_credits"]` is that block.
+- **`credits()`** has a second balance, `participation`: your own credits, beside
+  `hosting`, which pays for your challenges.
+- **`credit_usage(purpose="participation")`** reads what your own credits paid.
+  The totals have `own_amount`, what participants paid themselves: the host
+  paid `amount - own_amount`.
+- A run of `submission_runs()` has `my_credits`, what it cost you.
+- `challenge()` has `is_stop_after_deployment`.
+
 ## 4.43.0 — who takes part in an open challenge, and an organization's challenges
 
 - **`challenge_participants(challenge_id)`**: who takes part in an open
@@ -2685,7 +2707,7 @@ Create a client. `api_key` is the full `mlk_<scope>_<lookup>_<secret>` token, `c
 - `client.get_submission_file_content(challenge_id, submission_id, filename)` — fetch one file's text.
 - `client.download_submission_file(challenge_id, submission_id, filename, dest_dir=".")` — write one file to disk byte-for-byte; the only way to get binary files (model weights) back out.
 - `client.delete_submission_file(challenge_id, submission_id, filename)`
-- `client.deploy_submission(challenge_id, submission_id)` — a refusal is a 409 `SubmissionError`; for a quota, `err.body` is `{"error", "deployment_limits", "active_submission_limits"}`, and when the challenge's owner has no compute credits left the same body with `reason == "out_of_credits"` (your submission is saved: deploy it again later).
+- `client.deploy_submission(challenge_id, submission_id)` — a refusal is a 409 `SubmissionError`; for a quota, or on an open challenge when your free credits there are used up and you have none of your own, `err.body` is `{"error", "deployment_limits", "active_submission_limits", "participant_credits"}`. A challenge on hold takes the deploy: its runs wait.
 - `client.delete_submission(challenge_id, submission_id)` — a chat challenge's submission cannot be deleted (409).
 - `client.my_submissions()` — every submission you have made, across every challenge. The deploys left are per challenge: `submission_deploy_status`.
 - `client.submission(submission_id)` — the submission as its page reads it: the status block (see below), `owner`, `team`, `viewer_role`, `agent_runtime`, `latest_deploy`, `queue_info`, its board numbers and `latest_run_failure`. Readable by its owner, a teammate, the challenge's staff, the owner's teacher, and anyone signed in when it is public.
@@ -2693,8 +2715,8 @@ Create a client. `api_key` is the full `mlk_<scope>_<lookup>_<secret>` token, `c
 - `client.rename_submission(submission_id, name)`, `client.set_submission_visibility(submission_id, is_public)` — the two halves of `update_submission`. Public opens its code, runs and replays to anyone signed in.
 - `client.submission_runs(submission_id, *, deploy_id=None, is_test=None, is_private=None, offset=0, limit=20)` — its runs of the last `retention_days` days (364: the replay bucket keeps a replay 365 days), newest first, paged, each with its signed replay URL; `deploy_id` keeps one attempt's runs.
 - `client.submission_deploys(submission_id)` — every deploy attempt, newest first.
-- `client.submission_deploy_status(challenge_id, submission_id)` — your (or your team's) two deploy quotas on the challenge, and `can_add_match`.
-- `client.add_match(challenge_id, submission_id, opponent_ids)` — an evaluation run of your submission against the opponents you pick (one per other seat, any active submission of the challenge but its benchmark); one of the challenge's daily deploys, a count your team shares; a board ranked by rating whose staff leave added matches on. Returns the queued run (`added_by == "participant"`).
+- `client.submission_deploy_status(challenge_id, submission_id)` — your (or your team's) two deploy quotas on the challenge, `can_add_match`, and `participant_credits`: what you have to spend on an open challenge (None where no credit is asked of you).
+- `client.add_match(challenge_id, submission_id, opponent_ids)` — an evaluation run of your submission against the opponents you pick (one per other seat, any active submission of the challenge but its benchmark); one of the challenge's daily deploys, a count your team shares, and refused as a deploy is when you have no credits left; a board ranked by rating whose staff leave added matches on. Returns the queued run (`added_by == "participant"`).
 - `client.tail_logs(challenge_id, submission_id, follow=False, poll_sec=5.0, timeout_sec=None)` — generator of status / run lines; stops on `is_settled`, emits a line only when what it says changed, and raises `SubmissionError` if `timeout_sec` runs out.
 - `client.status(submission_id=None)` — `submission()`, by default of the last submission.
 
@@ -3041,7 +3063,7 @@ print(student.my_progress(landing["id"]))                # content % + next less
 - `client.teacher_course(course_id)` — one course for its workspace: the row, your `role` (what you are to it: `owner` | `assistant` | `None` for an admin who is neither), `has_owner_rights` (whether you may do what only the owner may: the owner and an admin), `may_list_as_example` (whether you may list it as an example: the publishing right with the owner's rights), `owner_username`, the settings (`ask_student_identity`, `report_recipients`, `report_to_assistants`, `report_last_sent_at_ts`) and the counts (`enrollment_count`, `assistant_count`, `module_count`, `challenge_count`). `update_course` writes the settings too and returns the same shape.
 - `client.archive_course(id)` / `unarchive_course(id)` — the owner's: an archived course takes no enrollment, leaves the catalog and stops counting in the limit of active courses (`max_courses_limit`, 10 by default); its students and staff keep it. `client.duplicate_course(id, name=None)` — a new private course of yours with the settings and a copy of every module, lesson and challenge (the challenges as drafts with empty boards; no enrollment, progress, dates or assistants; a fresh join link): for the course's staff, and for any author on an example course. A course that holds a challenge you would copy needs the terms of use accepted (403 `terms_required` otherwise; nothing is copied, no course is left). `client.delete_course(id)` — a course goes with its modules, lessons and challenges, so it needs no enrolled user, no example listing and challenges that may all be deleted (drafts with nothing on them); it answers `{can_delete, enrollment_count, example_listed_at_ts, deleted_modules, deleted_challenges, blocking_challenges, storage_left}`; `client.course_deletion(id)` serves that plan before the fact.
 - `client.unlist_course_example(id)` — take a course out of the examples (the owner's rights). Listing a public course as an example, a starting point for teachers, is an admin's, in the console. A copy takes the scoring files, the data, the exercise solutions and the data-feed keys, and every copy starts with the same data and the same scoring files: list a course whose challenges a copy does not spoil (a live feed, a multiplayer game, a configurable base).
-- `client.credits()` — your free allowance (`allowance`) and your balance (`hosting`), with its grants; `client.credit_usage(group_by, since=None, course_id=None, challenge_id=None)` — what was charged, by `course`, `challenge` or `kind`, on your account or, for its staff, on one course or challenge. A credit pays for the CPU and the GPU a run used, or the minutes of a chat or exercise pod, at the machine's price (`machines()` rows: `price`); the owner of a challenge pays for it. When that owner has none left, new work for the challenge is refused with a 409 whose `err.body["reason"]` is `"out_of_credits"` (beside `error`, the sentence): a deploy, a chat conversation or message, an exercise Check, a benchmark run, a re-score, an update of a started challenge's files; Start and an exercise self-test list it as the `out_of_credits` start blocker, a chat session as its `can_send_reason`. Work accepted before finishes.
+- `client.credits()` — your free allowance (`allowance`) and your two balances with their grants: `hosting`, which pays for your challenges, and `participation`, which pays your own runs on open challenges once your free credits there are used; `client.credit_usage(group_by, since=None, course_id=None, challenge_id=None, purpose=None)` — what was charged, by `course`, `challenge` or `kind`, on one of your balances (`purpose`, `hosting` when left out) or, for its staff, on one course or challenge. A credit pays for the CPU and the GPU a run used, or the minutes of a chat or exercise pod, at the machine's price (`machines()` rows: `price`); the owner of a challenge pays for it, but for what an open challenge's participants pay themselves. When that owner has none left, new work for the challenge is refused with a 409 whose `err.body["reason"]` is `"out_of_credits"` (beside `error`, the sentence): a chat conversation or message, an exercise Check, a benchmark run, a re-score, an update of a started challenge's files; Start and an exercise self-test list it as the `out_of_credits` start blocker, a chat session as its `can_send_reason`. Work accepted before finishes.
 - `client.send_course_report(id)` — mails the course report now (two leaderboard CSVs per challenge) to the owner, the assistants (`report_to_assistants`) and `report_recipients`; one send per course every 10 minutes.
 - `client.export_course_grades_csv(course_id, dest_dir=".")` — the course-wide grade sheet, `course_progress` as a CSV (writes `grades_course_<id>.csv`).
 - `client.workspace()["courses"]` — the courses you own or assist on (archived ones included, `archived_at_ts`), each with its `role` (`owner` | `assistant`), `single_challenge_id` (set when the course is shown as its one challenge), `enrollment_count`, `active_enrollment_count_7d`, `last_active_at_ts` and its `challenges` (`client.teacher_courses()` is the deprecated form).

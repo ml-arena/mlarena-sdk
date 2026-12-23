@@ -750,6 +750,9 @@ class MLArenaClient:
         then, None otherwise. The agent sizing a submission
         runs under is `number_of_agents`, `agent_cpu_limit`,
         `agent_memory_limit`, `gpu_memory_limit` and `has_gpu`.
+        `is_stop_after_deployment` is whether a submission stops running once
+        its deploy is scored (False: the platform schedules runs of it
+        afterwards).
 
         Where it sits: `course_id`, `module_id` and `pass_threshold` (the
         course's bar on its score, None = no bar, and always None on a
@@ -788,7 +791,10 @@ class MLArenaClient:
         staff, an admin), `can_participate` (you may submit, deploy,
         chat, check an exercise or team up: on an open challenge any signed-in
         user who sees it, on a course challenge the course's staff and the
-        users enrolled in it; a refusal raises `EnrollmentRequiredError`)
+        users enrolled in it; a refusal raises `EnrollmentRequiredError`),
+        `my_credits` (what you have to spend on an open challenge, the
+        `participant_credits` of `submission_deploy_status()`; None on a
+        course challenge, for its staff and without a credential)
         and `can_copy` (you may copy it into a course of yours,
         `use_example_challenge` / `add_course_challenge(
         copy_from_challenge_id=…)`: a started, stopped or ended challenge
@@ -3704,12 +3710,15 @@ class MLArenaClient:
         in a deployable state (`.body` is `{"error"}`), your team changed
         while the deploy was starting (`.body` is `{"error"}`: send it
         again), the challenge's daily deploys are used up (one count for a
-        team, `daily_deploy_limit` in 24 hours) or the participant
-        already holds `max_active_submissions` slots. For a quota refusal
+        team, `daily_deploy_limit` in 24 hours), the participant
+        already holds `max_active_submissions` slots, or, on an open
+        challenge, your free credits there are used up and you have none of
+        your own. For a refusal over a quota or your credits
         the body, on the error's `.body`, is `{"error", "deployment_limits",
-        "active_submission_limits"}` — the same two blocks
+        "active_submission_limits", "participant_credits"}` — the same blocks
         `submission_deploy_status()` returns, so the caller can read
-        `next_deploy_available_at` or `active_submissions_remaining` off the
+        `next_deploy_available_at`, `active_submissions_remaining` or
+        `participant_credits["can_spend"]` off the
         exception without another call. A challenge that is paused (on
         hold) takes the deploy: its runs wait and are scored once it
         resumes. `EnrollmentRequiredError` on a
@@ -3729,7 +3738,7 @@ class MLArenaClient:
 
     def submission_deploy_status(self, challenge_id: int, submission_id: int) -> dict:
         """Read the two deploy quotas of a submission's participant (its
-        owner, or their whole team) on the challenge.
+        owner, or their whole team) on the challenge, and your credits there.
 
         Mirrors `GET /api/submissions/challenge/{cid}/{sid}/deploy`
         (`deploy.py`).
@@ -3743,9 +3752,20 @@ class MLArenaClient:
           team's) submissions on this challenge that are active *or*
           deploying (`deploy_queue` / `deploy_run`): a deploy in flight
           already holds one of the slots.
+        - `participant_credits` — what you have to spend on an open
+          challenge: `free_credits` (what the challenge gives each
+          participant), `free_credits_used`, `free_credits_left` (below 0 when
+          your last free run cost more than was left), `own_balance` (your own
+          credits, `credits()["participation"]["balance"]`), four-decimal
+          strings, and `can_spend`. With `can_spend` False a deploy and an
+          added match are refused, and your submissions sit out of the
+          scheduled runs. None where no credit is asked of you: a course
+          challenge, a challenge you are staff of, a machine that charges
+          nothing.
         - `can_add_match` — whether `add_match` would take a match of this
-          submission now, the daily quota aside (that one is
-          `deployment_limits["can_deploy"]`): the challenge is started, seats
+          submission now, the daily quota and your credits aside (those are
+          `deployment_limits["can_deploy"]` and
+          `participant_credits["can_spend"]`): the challenge is started, seats
           two submissions or more per run, has no data feed, is ranked by
           rating and leaves added matches on; the submission is active and
           is not the benchmark.
@@ -3794,6 +3814,9 @@ class MLArenaClient:
         ["can_add_match"]` is False); 400 for the opponents' count, a
         repeated id or your own submission among them; 409 with
         `reason == "folder_over_cap"`; 409 on the daily deploy quota; 409
+        on an open challenge when your free credits there are used up and you
+        have none of your own (`.body["participant_credits"]`, the body a
+        deploy is refused with); 409
         when your submission is not active or is the benchmark; 409 when an
         opponent is not an active submission of the challenge.
         `EnrollmentRequiredError` on a course challenge whose course you are
@@ -4255,6 +4278,9 @@ class MLArenaClient:
           attempts that have it and is None, never 0, when none has: the GPU
           of a run that used none, both of a run nothing measured. An attempt
           that was not measured is charged its `seconds`),
+          `my_credits` (what you were charged for the run as a participant of
+          an open challenge, a four-decimal string; None when nothing of it
+          was charged to you, inside a course and for the challenge's staff),
           `job_retry_count`, `simulation_result_id`, `submission_deploy_id`
           (the attempt that queued it), `added_by` (who added the run
           outside the platform's schedule: `participant` from `add_match`,
@@ -6318,45 +6344,50 @@ class MLArenaClient:
     # ---- Compute credits (any token scope; the staff readings: author) -----
 
     def credits(self) -> dict:
-        """Your balance of compute credits.
+        """Your two balances of compute credits.
 
         Mirrors `GET /api/credits`. A credit pays for compute on a machine:
         the CPU and the GPU a run used, or the minutes of a chat or exercise
         pod, at the machine's `price` (`machines()`). The owner of a
         challenge pays for its compute (a course challenge's owner is the
-        course's owner); a participant pays nothing. One balance pays every
-        machine.
+        course's owner). Inside a course a participant pays nothing; on an
+        open challenge they have the challenge's free credits
+        (`submission_deploy_status()["participant_credits"]`), then pay their
+        own runs. A balance pays every machine.
 
-        Returns `{"allowance", "hosting"}`. `allowance` is the free
-        allowance your monthly grants are: `teacher` when your email is at a
-        certified institution's domain, else `trial` (read now: a domain
-        certified mid-month shows `teacher` while this month's grant is still
-        the trial's). `hosting` is the balance that pays for your
-        challenges: `{balance, overrun, full_grant, monthly_grant, pct_used,
-        alert_pct, grants}`. `monthly_grant` is what this month's free grant
-        holds (`"0.0000"` when there is none; `full_grant` adds the other
-        active grants), and `balance` is negative
-        while there is an `overrun` (what work already running cost after
-        the balance reached 0; the next grant covers it first), `pct_used`
-        the share of `full_grant` used (0 to 100), `alert_pct` the alert
-        level reached (80, 100 or None), and `grants` (oldest first) each
-        `{id, kind, amount, consumed, expires_at_ts, note, created_at_ts,
-        is_active}`, `kind` being `monthly` (the free allowance, one grant
-        each calendar month, expiring at the next), `entry` (what an account
-        created before the monthly grant started with) or `admin`. At 0 or
-        below, the owner's challenges are on hold: their queued runs wait,
-        their chat and exercise pods stop, and new work is refused until a
-        grant.
+        Returns `{"allowance", "hosting", "participation"}`. `allowance` is
+        the free allowance your monthly grants are: `teacher` when your email
+        is at a certified institution's domain, else `trial` (read now: a
+        domain certified mid-month shows `teacher` while this month's grant is
+        still the trial's). `hosting` is the balance that pays for your
+        challenges, `participation` the one that pays your own runs on open
+        challenges once your free credits there are used (0 until an admin
+        grants you some). Each is `{balance, overrun, full_grant,
+        monthly_grant, pct_used, alert_pct, grants}`. `monthly_grant` is what
+        this month's free grant holds (`"0.0000"` when there is none, always
+        on `participation`; `full_grant` adds the other active grants), and
+        `balance` is negative while there is an `overrun` (what work already
+        running cost after the balance reached 0; the next grant covers it
+        first), `pct_used` the share of `full_grant` used (0 to 100),
+        `alert_pct` the alert level reached (80, 100 or None), and `grants`
+        (oldest first) each `{id, kind, amount, consumed, expires_at_ts,
+        note, created_at_ts, is_active}`, `kind` being `monthly` (the free
+        allowance, one grant each calendar month, expiring at the next),
+        `entry` (what an account created before the monthly grant started
+        with) or `admin`. With `hosting` at 0 or below, the owner's
+        challenges are on hold: their queued runs wait, their chat and
+        exercise pods stop, and new work is refused until a grant.
         Amounts are four-decimal strings (`"5000.0000"`): parse them with
-        `decimal.Decimal`. The first read creates the balance, and the first
-        read of a month writes its monthly grant. More credits come from an
-        admin.
+        `decimal.Decimal`. The first read creates the hosting balance, and
+        the first read of a month writes its monthly grant. More credits come
+        from an admin.
         """
         return self._json_call("GET", "/credits", error_label="credits")
 
     def credit_usage(self, group_by: str, since: str | None = None,
                      course_id: int | None = None,
-                     challenge_id: int | None = None) -> dict:
+                     challenge_id: int | None = None,
+                     purpose: str | None = None) -> dict:
         """What was charged, summed by course, challenge or kind.
 
         Mirrors `GET /api/credits/usage`. `group_by` is `course`,
@@ -6365,7 +6396,10 @@ class MLArenaClient:
         00:00 UTC) keeps the charges from that day on, every charge without
         it. 400 on a bad value.
 
-        Without `course_id` / `challenge_id` it reads your own account. With
+        Without `course_id` / `challenge_id` it reads one balance of your own:
+        `purpose` is `hosting` (what your challenges ran, when left out) or
+        `participation` (your own runs on open challenges, paid from your own
+        credits; a 400 with either id). With
         one of them (never both) it reads what that course or that challenge
         was charged, whoever paid, for its staff with an `author` key (a
         course you do not manage is a 403, a challenge you do not edit a
@@ -6373,9 +6407,11 @@ class MLArenaClient:
         staff (`submission_runs()` / `creator_runs()`: `credits`).
 
         Returns `{group_by, since, course_id, challenge_id, amount,
-        seconds, unattended_amount, rows}`: `amount` (a four-decimal string)
-        and `seconds` the totals, `unattended_amount` the part no
-        participant caused (scheduled runs, chat and exercise pods), `rows`
+        seconds, own_amount, unattended_amount, rows}`: `amount` (a
+        four-decimal string) and `seconds` the totals, `own_amount` the part
+        participants paid from their own credits (the host paid `amount -
+        own_amount`), `unattended_amount` the part of what the host paid that
+        no participant caused (scheduled runs, chat and exercise pods), `rows`
         largest amount first, keyed by `group_by` (`course_id` +
         `course_name`; `challenge_id`, `challenge_name`, `course_id`,
         `course_name`, `machine_name` (the machine it runs on now); or
@@ -6388,7 +6424,8 @@ class MLArenaClient:
         """
         params: dict = {"group_by": group_by}
         for key, value in (("since", since), ("course_id", course_id),
-                           ("challenge_id", challenge_id)):
+                           ("challenge_id", challenge_id),
+                           ("purpose", purpose)):
             if value is not None:
                 params[key] = value
         return self._json_call(

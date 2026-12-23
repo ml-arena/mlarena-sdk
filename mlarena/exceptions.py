@@ -4,8 +4,9 @@ class MLArenaError(Exception):
     An error raised for an HTTP reply carries that reply: `status_code` is
     its HTTP status and `body` its decoded JSON object, so a caller can read
     what the server said beyond the message — a deploy refused with 409
-    exposes `err.body["deployment_limits"]` / `err.body["active_submission_limits"]`,
-    the same two blocks `submission_deploy_status()` returns. A refusal with
+    exposes `err.body["deployment_limits"]` / `err.body["active_submission_limits"]`
+    / `err.body["participant_credits"]`, the same blocks
+    `submission_deploy_status()` returns. A refusal with
     a cause a program may act on names it in `err.body["reason"]`, beside
     `error` (the sentence, which is the message here):
 
