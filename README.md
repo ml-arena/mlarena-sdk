@@ -61,6 +61,17 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.43.0 — who takes part in an open challenge, and an organization's challenges
+
+- **`challenge_participants(challenge_id)`**: who takes part in an open
+  challenge you run, one row per team, else per user, deployed or not: score
+  and rank on the final board, submissions, last submission, last activity,
+  `never_deployed` and `deploy_failed_submissions` (both None on a chat or an
+  exercise set). `challenge_participants_csv(challenge_id, path)` writes the
+  same rows to a file. A course challenge is a 404: read `course_progress`.
+- **`challenges(organization="<slug>")`** lists the open challenges one
+  organization hosts, with the other filters.
+
 ## 4.42.0 — the daily deploy limit is the challenge's
 
 **Breaking, with no alias**: the count of deploys left belongs to a challenge.
@@ -2815,7 +2826,7 @@ print(c.leaderboard(cid).head())
 
 ### Challenges
 
-- `client.challenges(q=None, tags=None, status="started", page=None, per_page=None)` — the open challenges (a course's challenges are reached from the course). `status` is `"started"` (the default), `"ended"` (the past ones, most recently ended first) or `"all"`. Each row's `status` is `"draft"`, `"started"`, `"stopped"` or `"ended"`.
+- `client.challenges(q=None, tags=None, organization=None, status="started", page=None, per_page=None)` — the open challenges (a course's challenges are reached from the course). `status` is `"started"` (the default), `"ended"` (the past ones, most recently ended first) or `"all"`; `organization` is the slug of the one that hosts them. Each row's `status` is `"draft"`, `"started"`, `"stopped"` or `"ended"`.
 - `client.challenge(challenge_id)` — the participant view: the kernel, the limits, the machine and its health; where it sits (`course_id`, `module_id`, `pass_threshold`, `course` — `{id, slug, name, visibility, single_challenge_id, example_listed_at_ts, enrollment_state, is_enrolled, join_code}` —, `copied_from_challenge`) and you on it (`role`, `can_edit`, `can_participate`, `can_copy`: whether you may copy it into a course of yours, a 404 from the copy methods where it is false).
 - `client.challenge_by_slug(slug)` — the same detail, looked up by the `<slug>` of `https://ml-arena.com/challenges/<slug>`; its `id` is what the other methods take.
 - `client.challenge_footprint(challenge_id)` — what the challenge's runs consumed on the platform's machines: `{"last_30d", "since_start"}`, each `{runs, metered_runs, agent_energy_wh, env_energy_wh, agent_co2e_g, env_co2e_g}` (Wh and g; only the `metered_runs` count in the sums).
@@ -2885,7 +2896,7 @@ limited. Compute is paid from the owner's credits (`credits()`).
 - Lifecycle: `client.start_challenge(challenge_id, *, clean_redeploy_all=False)` (from `draft`, `stopped` or `ended`; `clean_redeploy_all=True` restarts and re-scores every eligible submission in one transaction, a 409 with `runs_in_flight` while a run is pending or running, or completed on a GPU and not charged yet), `stop_challenge(challenge_id)` (from `started` to `stopped`), `end_challenge(challenge_id)` (from `started` to `ended`, now).
 - Changing a started challenge's scoring: `client.scoring_update(challenge_id)` (what a stop leaves in flight, what a re-score takes), `client.cancel_runs_in_flight(challenge_id)` (stopped or ended: cancels the pending runs and the lost running ones), `client.clean_redeploy_all(challenge_id, dry_run=True)` (the counts only).
 - Archive and delete: `client.archive_challenge(challenge_id)` / `unarchive_challenge(challenge_id)` (a stopped or ended challenge of yours; it stops counting in `workspace()["quotas"]`), `client.challenge_deletion(challenge_id)` (what a delete would remove and what blocks it) and `client.delete_challenge(challenge_id)` (your own draft with no submission but the benchmark, no team, no run on its way and no lesson naming it in a directive: the 409 lists those `lessons`; a course challenge's module goes with it when it then holds nothing, `module_deleted`).
-- Follow: `client.challenge_overview(challenge_id)` (`challenge`, the challenge's reference with the participant count in `statistics`, and `counters`: teams, submissions created in the last 7 days with the per-day series, deploy-failed submissions by owner, the last submission), `client.challenge_deploy_failures(challenge_id)` (the deploy-failed submissions grouped by `failure_owner` and `error_type`, each group with its count, a message head and up to 20 submission ids). A course challenge's course is `challenge(id)["course_id"]`.
+- Follow: `client.challenge_overview(challenge_id)` (`challenge`, the challenge's reference with the participant count in `statistics`, and `counters`: teams, submissions created in the last 7 days with the per-day series, deploy-failed submissions by owner, the last submission), `client.challenge_deploy_failures(challenge_id)` (the deploy-failed submissions grouped by `failure_owner` and `error_type`, each group with its count, a message head and up to 20 submission ids), `client.challenge_participants(challenge_id)` (an open challenge: one row per team, else per user, deployed or not, with score, rank and last activity) and `client.challenge_participants_csv(challenge_id, path)`. A course challenge's course is `challenge(id)["course_id"]`.
 - Participants: `client.creator_runs(challenge_id, offset=0, limit=30)` (one page of the runs, newest first, with the env's diagnostics and `total`), `client.add_challenge_match(challenge_id, submission_ids)` (a run of the submissions you pick, one per seat; any board, no quota, charged to the owner), `client.creator_submissions(challenge_id)` (a course challenge's submissions are its class's: no course filter), `client.clean_redeploy_submission(challenge_id, submission_id)`, `client.clean_redeploy_all(challenge_id)`, `client.soft_delete_submission(challenge_id, submission_id)`.
 - Assistants: `client.challenge_assistants(challenge_id)`, `client.add_challenge_assistant(challenge_id, username)`, `client.remove_challenge_assistant(challenge_id, user_id)`.
 

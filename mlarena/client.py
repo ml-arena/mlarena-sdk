@@ -650,6 +650,7 @@ class MLArenaClient:
         *,
         q: str | None = None,
         tags: list[str] | str | None = None,
+        organization: str | None = None,
         status: str = "started",
         page: int | None = None,
         per_page: int | None = None,
@@ -664,7 +665,10 @@ class MLArenaClient:
 
         With no args, returns all matching challenges as a DataFrame
         (auto-paginates internally). Pass ``page``/``per_page`` to fetch a
-        single page; pass ``q``/``tags``/``status`` to filter server-side.
+        single page; pass ``q``/``tags``/``organization``/``status`` to filter
+        server-side. ``organization`` is the slug of the organization that
+        hosts them (a row's ``organization["slug"]``); a slug that names none
+        lists nothing.
         ``status`` is ``"started"`` (the open challenges, the default),
         ``"ended"`` (the past ones, most recently ended first) or ``"all"``
         (every status) — the route knows no other value and answers 400.
@@ -695,6 +699,8 @@ class MLArenaClient:
             base_params["status"] = status
         if tags:
             base_params["tags"] = ",".join(tags) if isinstance(tags, list) else tags
+        if organization:
+            base_params["organization"] = organization
 
         # Public route, but it answers differently to the caller it can
         # identify (non-public challenges they own, assist on or reach through
@@ -3294,6 +3300,43 @@ class MLArenaClient:
         (at most 20, newest deploy first).
         """
         return self._creator_get(challenge_id, "/deploy-failures", "challenge_deploy_failures")
+
+    def challenge_participants(self, challenge_id: int) -> dict:
+        """Who takes part in an open challenge you run, deployed or not.
+
+        Mirrors `GET /api/creator_challenge/challenge/{id}/participants`
+        (`participants.py`; owner, assistant or admin). A course challenge is
+        a 404: its course has `course_progress`. Returns `{"participants":
+        [...], "board", "metrics"}`: one row per team, else per user, the
+        ranked ones first; `board` is the challenge's final board
+        (`"public"` | `"private"`), `metrics` its declared metrics. The
+        benchmark and deleted submissions are left out.
+
+        Each row: `username`, `avatar_key`, `team_id`, `team_name`,
+        `team_members` (as on the leaderboard; None and `[]` without a team),
+        `submission_count`, `final_score` and `rank` (on `board`; None with
+        no score there), `last_submission_created_at_ts`, `last_activity_ts`
+        (the last submission they created, changed or deployed, or match they
+        added; on a chat or an exercise set, their last scored conversation
+        or attempt),
+        `never_deployed` and `deploy_failed_submissions` (their submissions
+        whose latest deploy failed; both None on a kind that never deploys).
+        """
+        return self._creator_get(challenge_id, "/participants", "challenge_participants")
+
+    def challenge_participants_csv(self, challenge_id: int, path: str) -> str:
+        """Write `challenge_participants` as a CSV to the file `path`; returns
+        `path`.
+
+        Mirrors `GET /api/creator_challenge/challenge/{id}/participants.csv`:
+        the same rows, with no deploy column on a kind that never deploys.
+        UTF-8 with a byte-order mark, formula-like text cells prefixed with an
+        apostrophe (as `export_course_csv`).
+        """
+        return self._download_file(
+            f"/creator_challenge/challenge/{challenge_id}/participants.csv", path,
+            error_label="challenge_participants_csv",
+        )
 
     def clean_redeploy_submission(self, challenge_id: int,
                                   submission_id: int) -> dict:
@@ -7030,7 +7073,7 @@ class MLArenaClient:
         if path.startswith("/") or "\\" in path or any(
                 part in ("", ".", "..") for part in parts):
             raise MLArenaError(f"Not a module asset path: {path!r}")
-        return self._download_course_file(
+        return self._download_file(
             f"/academic_courses/assets/modules/{module_id}/{quote(path)}",
             os.path.join(dest_dir, *parts),
             error_label="download_module_asset",
@@ -7534,7 +7577,7 @@ class MLArenaClient:
         text cells prefixed with an apostrophe (as `export_course_csv`).
         Owner, assistant or admin.
         """
-        return self._download_course_file(
+        return self._download_file(
             f"/teacher/course/{course_id}/progress.csv",
             os.path.join(dest_dir, f"grades_course_{course_id}.csv"),
             error_label="export_course_grades_csv",
@@ -7914,7 +7957,7 @@ class MLArenaClient:
             "by_participant": str(bool(by_participant)).lower(),
             "challenge_id": challenge_id,
         }
-        return self._download_course_file(
+        return self._download_file(
             f"/teacher/export-csv/{course_id}",
             os.path.join(
                 dest_dir,
@@ -7931,16 +7974,16 @@ class MLArenaClient:
         whether there is one (`has_cover`), never where it is stored. 404s when
         the course has no cover.
         """
-        return self._download_course_file(
+        return self._download_file(
             f"/academic_courses/assets/courses/{course_id}/cover",
             os.path.join(dest_dir, f"course_{course_id}_cover"),
             error_label="course_cover",
         )
 
-    def _download_course_file(self, path: str, out_path: str, *,
+    def _download_file(self, path: str, out_path: str, *,
                               params: dict | None = None,
                               error_label: str = "download") -> str:
-        """Stream a course route's file body to ``out_path``; returns the
+        """Stream a route's file body to ``out_path``; returns the
         written path."""
         directory = os.path.dirname(out_path)
         if directory:

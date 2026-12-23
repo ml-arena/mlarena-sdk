@@ -320,6 +320,17 @@ def test_export_course_grades_csv_writes_the_file():
     _expect(not rec.last["params"], rec.last["params"])
 
 
+def test_challenge_participants_csv_writes_the_file():
+    c, rec = make_client(_csv_router)
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "who.csv")
+        _expect(c.challenge_participants_csv(178, path) == path, "the written path")
+        with open(path) as fh:
+            _expect("ana" in fh.read(), "csv body not written")
+    _expect(rec.last["path"] == "/creator_challenge/challenge/178/participants.csv",
+            rec.last["path"])
+
+
 def test_unlist_an_example_course():
     """Listing is an admin's (the console); unlisting is the owner's."""
     c, rec = make_client(lambda *_: (200, {"id": 7, "example_listed_at_ts": None}))
@@ -515,7 +526,7 @@ def test_assistant_errors_surface():
 
 
 def _csv_router(method, path, kwargs):
-    if path.startswith("/teacher/export-csv/") or path.endswith("/progress.csv"):
+    if path.startswith("/teacher/export-csv/") or path.endswith(("/progress.csv", "/participants.csv")):
         return FakeResponse(200, content=b"Rank,Username\n1,ana\n")
     return None
 

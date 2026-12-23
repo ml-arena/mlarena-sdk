@@ -114,6 +114,7 @@ READS = [
     ("agent_template", (7,), CREATOR + "/agent-template"),
     ("challenge_overview", (7,), CREATOR + "/overview"),
     ("challenge_deploy_failures", (7,), CREATOR + "/deploy-failures"),
+    ("challenge_participants", (7,), CREATOR + "/participants"),
     ("available_kinds", (), "/creator_challenge/available_kinds"),
 ]
 
@@ -959,6 +960,20 @@ def test_challenges_passes_the_ended_status():
         "has_next": False, "has_prev": False}}))
     c.challenges(status="ended", page=1)
     _expect(rec.last["params"]["status"] == "ended", rec.last["params"])
+
+
+def test_challenges_filters_by_organization_on_every_page():
+    pages = iter([True, False])
+    c, rec = make_client(lambda *_: (200, {"items": [], "organizations": [], "metadata": {
+        "has_next": next(pages)}}))
+    c.challenges(organization="open-data-university")
+    _expect(rec.last["params"]["page"] == 2, rec.last["params"])
+    _expect(rec.last["params"]["organization"] == "open-data-university", rec.last["params"])
+
+    c, rec = make_client(lambda *_: (200, {"items": [], "organizations": [], "metadata": {
+        "has_next": False}}))
+    c.challenges(page=1)
+    _expect("organization" not in rec.last["params"], rec.last["params"])
 
 
 def test_start_challenge_can_restart_and_rescore_in_one_call():
