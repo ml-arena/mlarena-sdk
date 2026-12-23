@@ -626,9 +626,15 @@ def test_update_challenge_configuration_is_gone():
 
 
 def test_machines_lists_the_visible_queues():
-    rows = [{"id": 3, "name": "gke-autoscaling", "kernels": []}]
+    price = {"id": 1, "valid_from_ts": "2026-12-22T00:00:00Z",
+             "credits_per_cpu_minute": "0.4800", "credits_per_gpu_minute": "0.0000",
+             "credits_per_pod_minute": "0.2000", "source_note": "e2-highcpu-4"}
+    rows = [{"id": 3, "name": "small", "kernels": [], "price": price}]
     c, rec = make_client(lambda *_: (200, rows))
     _expect(c.machines() == rows, "rows as served")
+    # What time on the machine costs, as the docstring names it.
+    for key in ("price", *price):
+        _expect(f"`{key}`" in mlarena.client.MLArenaClient.machines.__doc__, key)
     _expect((rec.last["method"], rec.last["path"]) == ("GET", "/machines/"),
             (rec.last["method"], rec.last["path"]))
     _expect(rec.last["params"] == {}, rec.last["params"])

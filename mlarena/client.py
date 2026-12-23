@@ -883,12 +883,14 @@ class MLArenaClient:
         run's footprint is computed with: `id`, `valid_from_ts`,
         `cpu_watts_per_vcpu`, `ram_watts_per_gib`, `pue`,
         `carbon_intensity_g_per_kwh`, `source_note`; None on a machine whose
-        runs are not metered) and `rate`, what time on the machine costs
-        (`MachineRateOut`: `id`, `valid_from_ts`, `credits_per_minute`, a
-        four-decimal string like every amount of credits, taken from the
-        credits of the challenge's owner (`credits()`), and `source_note`;
-        None on a machine without a rate: nothing that runs there is
-        charged).
+        runs are not metered) and `price`, what the machine costs
+        (`MachinePriceOut`: `id`, `valid_from_ts`, `credits_per_cpu_minute`
+        and `credits_per_gpu_minute` (the CPU and the GPU a run used),
+        `credits_per_pod_minute` (a chat or exercise pod, and a run lost
+        before it was measured), four-decimal strings like every amount of
+        credits, taken from the credits of the challenge's owner
+        (`credits()`), and `source_note`; None on a machine without a price:
+        nothing that runs there is charged).
 
         A non-admin sees only the machines with a queue visible to them
         (public, or granted to them) and only those queues; an admin sees
@@ -2347,7 +2349,8 @@ class MLArenaClient:
         the restart and the re-score, and `clean_redeploy` then holds what
         `clean_redeploy_all` answers (`total`, `redeployed`; `failed` is
         empty). Stopping cancels no run, so while a submission to re-score
-        still has a run pending or running the call is a 409
+        still has a run pending or running, or completed on a GPU some
+        minutes ago at most and not charged yet, the call is a 409
         (`.body["runs_in_flight"]`) and nothing is changed: wait for
         `scoring_update(id)["rescore"]["runs_in_flight"]` to reach 0, then
         call again. Read the count of submissions first with
@@ -2466,7 +2469,8 @@ class MLArenaClient:
           no runs): `submissions` (how many a re-score takes: the active and
           the deploy-failed ones), `includes_benchmark`, `deleted_results`
           (their result rows, all deleted), `runs_in_flight` (runs of theirs
-          still pending or running: the restart that re-scores is refused
+          still pending or running, or completed on a GPU some minutes ago at
+          most and not charged yet: the restart that re-scores is refused
           until it is 0). Each of them gets a fresh deploy on the staff's
           account and has no score until it settles;
         - `env_takes_effect`: `next_run` (every run claimed after an edit of
@@ -2702,7 +2706,8 @@ class MLArenaClient:
         `lesson_count` and `lessons` (`[{id, title, module_id, course_id}]`,
         in id order: the lessons, anyone's, whose text names the challenge in
         a directive; remove its card from each first), `runs_in_flight` (runs
-        pending or running, a benchmark test on its way); and what goes with
+        pending or running, a benchmark test on its way, or completed on a GPU
+        and not charged yet); and what goes with
         the challenge: `module_deleted` (a course challenge's module is
         deleted with it, because it then holds no lesson and no other
         challenge; False for an open challenge), `env_files` (names in its env
@@ -3327,7 +3332,8 @@ class MLArenaClient:
         "redeployed": [...], "failed": [{"submission_id", "error"}]}` — a
         per-submission failure does not stop the others, so retry only what
         `failed` names. `runs_in_flight` is how many runs of those
-        submissions were pending or running when the call began: a
+        submissions were pending or running, or completed on a GPU some
+        minutes ago at most and not charged yet, when the call began: a
         submission with one is not re-scored (it is under `failed`).
 
         `dry_run=True` writes nothing and returns the counts: `total` is the
@@ -6255,11 +6261,12 @@ class MLArenaClient:
     def credits(self) -> dict:
         """Your balance of compute credits.
 
-        Mirrors `GET /api/credits`. A credit pays for time on a machine: the
-        minutes a run, or a chat or exercise pod, spends there, at the
-        machine's rate, whatever its size. The owner of a challenge pays for
-        its compute (a course challenge's owner is the course's owner); a
-        participant pays nothing. One balance pays every machine.
+        Mirrors `GET /api/credits`. A credit pays for compute on a machine:
+        the CPU and the GPU a run used, or the minutes of a chat or exercise
+        pod, at the machine's `price` (`machines()`). The owner of a
+        challenge pays for its compute (a course challenge's owner is the
+        course's owner); a participant pays nothing. One balance pays every
+        machine.
 
         Returns `{"allowance", "hosting"}`. `allowance` is the free
         allowance your monthly grants are: `teacher` when your email is at a
@@ -7199,7 +7206,7 @@ class MLArenaClient:
           the machine it runs on: an id or a name (`"small"`, `"large"`)
           among `machines(kernel_version)`, which serves each one's size
           (`job_cpu_max`, `job_memory_max`, `job_timeout_max_sec`) and
-          `rate` (credits a minute, from the owner's balance).
+          `price` (credits, from the owner's balance).
           No default: the machine sets what the course's owner pays. A name
           is looked up client-side (`machines(kernel_version)`); one that is
           not offered to you raises `ValueError`. A machine with GPUs is
