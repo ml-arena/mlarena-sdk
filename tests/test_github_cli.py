@@ -341,6 +341,7 @@ def test_make_bundle_is_rooted_sorted_and_skips_housekeeping(tmp_path):
         "data/__pycache__/a.pyc", "stray.pyc", ".DS_Store", "data/.DS_Store",
         ".venv/bin/python", "node_modules/pkg/index.js",
         ".ipynb_checkpoints/nb-checkpoint.ipynb", ".gitignore",
+        "._env.py", "data/._train.csv", "__MACOSX/env.py",
     ):
         _write(root, relpath)
 
@@ -349,7 +350,7 @@ def test_make_bundle_is_rooted_sorted_and_skips_housekeeping(tmp_path):
     assert names == [".gitignore", "challenge.toml", "data/sub/x.bin",
                      "data/train.csv", "env.py"]
     assert bundle_files(root) == names
-    assert set(DEFAULT_EXCLUDES) == {".git", "__pycache__", "*.pyc", ".DS_Store",
+    assert set(DEFAULT_EXCLUDES) == {".git", "__pycache__", "*.pyc", ".DS_Store", "__MACOSX", "._*",
                                      ".venv", "node_modules", ".ipynb_checkpoints"}
 
 
@@ -766,8 +767,9 @@ class FakeClient:
 
     def submit(self, challenge_id, **kwargs):
         # The files are read now: the CLI may hand over a temporary copy.
-        kwargs["file_names"] = [os.path.basename(path) for path in kwargs["files"]]
-        kwargs["file_bytes"] = [open(path, "rb").read() for path in kwargs["files"]]
+        files = kwargs.get("files") or []
+        kwargs["file_names"] = [os.path.basename(path) for path in files]
+        kwargs["file_bytes"] = [open(path, "rb").read() for path in files]
         self.calls.append(("submit", challenge_id, kwargs))
         if self.error is not None:
             raise self.error
@@ -924,22 +926,33 @@ def test_cli_submit_refuses_a_name_over_the_limit(fake, tmp_path, capsys):
     assert "limit is 40" in capsys.readouterr().err
 
 
-def test_cli_submit_dir_takes_its_files_and_refuses_a_subfolder(fake, tmp_path, capsys):
-    root = str(tmp_path / "sub")
+def test_cli_submit_dir_submits_the_folder(fake, tmp_path):
+    """Its packages with it: `submit(folder=…)` keeps every path."""
+    root = str(tmp_path / "my_bot")
     _write(root, "agent.py")
-    _write(root, "weights.bin")
-    _write(root, "__pycache__/agent.pyc")  # housekeeping is skipped, not refused
+    _write(root, "my_agent/policy.py")
     client = fake(FakeClient())
-    assert cli.main(["submit", "--challenge", "4", "--dir", root]) == 0
-    assert client.calls[1][2]["file_names"] == ["agent.py", "weights.bin"]
+    assert cli.main(["submit", "--challenge", "4", "--dir", root, "--name", "v1"]) == 0
+    _, challenge_id, kwargs = client.calls[1]
+    assert (challenge_id, kwargs["folder"], kwargs["file_names"]) == (4, root, [])
+    assert kwargs["submission_name"] == "v1"
 
-    _write(root, "utils/helpers.py")
-    client = fake(FakeClient())
+
+def test_cli_submit_dir_on_a_file_challenge_is_its_one_file(fake, tmp_path, capsys):
+    root = str(tmp_path / "out")
+    _write(root, "predictions.csv", b"id,y\n1,0\n")
+    _write(root, "__pycache__/score.pyc")  # housekeeping is skipped, not refused
+    client = fake(FakeClient(kernel="file_v1"))
+    assert cli.main(["submit", "--challenge", "4", "--dir", root]) == 0
+    kwargs = client.calls[1][2]
+    assert (kwargs["file_names"], kwargs["file_bytes"]) == (["submission.csv"], [b"id,y\n1,0\n"])
+    assert kwargs.get("folder") is None
+
+    _write(root, "older/predictions.csv")
+    client = fake(FakeClient(kernel="file_v1"))
     assert cli.main(["submit", "--challenge", "4", "--dir", root]) == 2
-    err = capsys.readouterr().err
-    assert "utils is a folder" in err and "flat list of files" in err
-    # Refused before any request: nothing was flattened, nothing was sent.
-    assert client.calls == [] and client.asked == []
+    assert "older is a folder" in capsys.readouterr().err
+    assert client.calls == [("challenge", 4)]
 
 
 def test_cli_submit_refuses_a_folder_among_the_files(fake, tmp_path, capsys):
@@ -948,7 +961,8 @@ def test_cli_submit_refuses_a_folder_among_the_files(fake, tmp_path, capsys):
     folder.mkdir()
     client = fake(FakeClient())
     assert cli.main(["submit", "--challenge", "4", "--files", agent, str(folder)]) == 2
-    assert "is a folder" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "is a folder" in err and "--dir" in err
     assert client.calls == []
 
 
@@ -979,6 +993,15 @@ def test_cli_submit_warns_about_requirements_txt(fake, tmp_path, capsys):
     err = capsys.readouterr().err
     assert "requirements.txt is not installed at run time" in err
     assert "--runtime" in err
+
+
+def test_cli_submit_dir_warns_about_requirements_txt(fake, tmp_path, capsys):
+    root = str(tmp_path / "my_bot")
+    _write(root, "agent.py")
+    _write(root, "requirements.txt")
+    fake(FakeClient())
+    assert cli.main(["submit", "--challenge", "4", "--dir", root]) == 0
+    assert "requirements.txt is not installed at run time" in capsys.readouterr().err
 
 
 def test_cli_submit_file_challenge_single_file_is_the_submission_file(fake, tmp_path, capsys):

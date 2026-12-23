@@ -39,22 +39,20 @@ from mlarena.ci_auth import (
     oidc_audience,
     resolve_credentials,
 )
-from mlarena.client import MLArenaClient
+from mlarena.client import SUBMISSION_NAME_MAX, MLArenaClient
 from mlarena.exceptions import MLArenaError, WaitTimeoutError
 
 EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 
-# The backend's submission name limit.
-SUBMISSION_NAME_MAX = 40
 # `submit --wait` gives up after this long unless --timeout says otherwise.
 DEFAULT_WAIT_TIMEOUT_SEC = 30 * 60
 FILE_KERNEL = "file_v1"
 
 
 class UsageError(Exception):
-    """A command line the CLI refuses before any request (exit 2)."""
+    """A command line the CLI refuses before anything is created (exit 2)."""
 
 
 # --------------------------------------------------------------------------- #
@@ -207,37 +205,23 @@ def default_submission_name(environ=None) -> str | None:
     return None
 
 
-def _submission_files(args) -> list[str]:
-    """The files to upload. Uploads are flat (each file is stored under its
-    base name), so a folder is refused rather than flattened."""
+def _check_sources(args) -> None:
+    """Refuse, before any request, the `--files` / `--dir` that no challenge
+    takes."""
     if args.files and args.dir:
         raise UsageError("pass --files or --dir, not both")
     if args.dir:
         if not os.path.isdir(args.dir):
             raise UsageError(f"--dir {args.dir}: not a directory")
-        files = []
-        for name in sorted(os.listdir(args.dir)):
-            if _is_excluded(name):
-                continue
-            full = os.path.join(args.dir, name)
-            if os.path.isdir(full):
-                raise UsageError(
-                    f"{full} is a folder: a submission is a flat list of files "
-                    f"(no sub-folders). Move the files it holds next to the "
-                    f"others, or name the files to send with --files."
-                )
-            files.append(full)
-        if not files:
-            raise UsageError(f"--dir {args.dir}: no file to submit")
-        return files
+        return
     if not args.files:
         raise UsageError("pass the files to submit: --files a b …, or --dir DIR")
     for path in args.files:
         if os.path.isdir(path):
             raise UsageError(
-                f"{path} is a folder: a submission is a flat list of files "
-                f"(no sub-folders). Name each file, or use --dir for a folder "
-                f"that holds only files."
+                f"{path} is a folder: --files takes files. To submit an agent "
+                f"with its packages, pass --dir with the folder that holds "
+                f"agent.py."
             )
         if not os.path.isfile(path):
             raise UsageError(f"{path}: no such file")
@@ -248,23 +232,35 @@ def _submission_files(args) -> list[str]:
             f"two files are named {', '.join(duplicates)}: each file is stored "
             f"under its base name, so the names must differ"
         )
-    return list(args.files)
 
 
-def _warn_requirements(files: list[str], runtime: str | None) -> None:
-    folders = {os.path.dirname(os.path.abspath(path)) for path in files}
-    present = any(os.path.basename(path) == "requirements.txt" for path in files) or any(
-        os.path.isfile(os.path.join(folder, "requirements.txt")) for folder in folders
-    )
-    if not present:
+def _files_in(directory: str) -> list[str]:
+    """The files of `--dir` on a file challenge, which takes no folder."""
+    files = []
+    for name in sorted(os.listdir(directory)):
+        if _is_excluded(name):
+            continue
+        full = os.path.join(directory, name)
+        if os.path.isdir(full):
+            raise UsageError(
+                f"{full} is a folder: a file challenge takes one file. Name "
+                f"it with --files."
+            )
+        files.append(full)
+    return files
+
+
+def _warn_requirements(args) -> None:
+    folders = [args.dir] if args.dir else [os.path.dirname(path) for path in args.files]
+    if not any(os.path.isfile(os.path.join(folder, "requirements.txt")) for folder in folders):
         return
     message = ("requirements.txt is not installed at run time: an agent runs "
                "on one of the challenge's runtime images, without network. "
                "Pick the image that has your packages with --runtime NAME "
                "(the challenge page lists them).")
-    if runtime is not None:
+    if args.runtime is not None:
         message = ("requirements.txt is not installed at run time: the "
-                   f"submission runs on the '{runtime}' runtime image as it is.")
+                   f"submission runs on the '{args.runtime}' runtime image as it is.")
     _err(f"warning: {message}")
     if _in_github_actions():
         print(f"::warning title=mlarena::{message}")
@@ -288,7 +284,7 @@ def _as_submission_file(files: list[str], expected: str, workdir: str) -> list[s
 
 
 def cmd_submit(args) -> int:
-    files = _submission_files(args)
+    _check_sources(args)
     if args.wait and args.no_deploy:
         raise UsageError("--wait needs a deploy: drop --no-deploy")
 
@@ -305,15 +301,18 @@ def cmd_submit(args) -> int:
     workdir = tempfile.mkdtemp(prefix="mlarena-submit-")
     try:
         if challenge["kernel_version"] == FILE_KERNEL:
-            files = _as_submission_file(files, challenge["submission_filename"], workdir)
+            files = _files_in(args.dir) if args.dir else args.files
+            source = {"files": _as_submission_file(
+                files, challenge["submission_filename"], workdir)}
         else:
-            _warn_requirements(files, args.runtime)
+            _warn_requirements(args)
+            source = {"folder": args.dir} if args.dir else {"files": args.files}
         timeout = None
         if args.wait:
             timeout = args.timeout if args.timeout is not None else DEFAULT_WAIT_TIMEOUT_SEC
         try:
             result = client.submit(
-                challenge_id, files=files, submission_name=name,
+                challenge_id, **source, submission_name=name,
                 runtime=args.runtime, deploy=not args.no_deploy,
                 wait=args.wait, timeout_sec=timeout,
                 allow_same_commit=args.allow_same_commit,
@@ -737,7 +736,8 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--files", nargs="+", metavar="FILE",
                         help="the files to upload, each stored under its base name")
     submit.add_argument("--dir", metavar="DIR",
-                        help="upload every file of DIR (it must hold no sub-folder)")
+                        help="the folder to submit: agent.py at its root, its "
+                             "packages below (a file challenge: its one file)")
     submit.add_argument("--name", help="the submission's name (default: the tag, "
                                        "else gh-<sha7>, in GitHub Actions)")
     submit.add_argument("--runtime", metavar="NAME",

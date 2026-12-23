@@ -145,6 +145,13 @@ def test_submission_file_routes():
     assert rec.last["data"] == {"delete_file": "old.py"}
 
 
+def test_a_bundle_of_a_missing_path_is_refused_before_any_request():
+    c, rec = make_client()
+    with pytest.raises(SubmissionError, match="File not found: nowhere"):
+        c.upload_submission_bundle(4, 11, "nowhere")
+    assert rec.calls == []
+
+
 def test_submission_deploy_delete_routes():
     c, rec = make_client()
     c.deploy_submission(4, 11)
@@ -797,6 +804,18 @@ def test_submit_refuses_files_over_the_served_limits_before_creating_anything():
         twin = _tmp_file(os.path.join(d, "sub"), "a.py")
         with pytest.raises(SubmissionError, match="Two files share the name a.py"):
             c.submit(4, files=[small[0], twin])
+    assert _created(rec) == []
+
+
+def test_submit_names_ten_files_of_a_folder_over_the_limit():
+    c, rec = make_client(_submit_router())  # 3 files
+    with tempfile.TemporaryDirectory() as d:
+        for name in ("agent.py", *(f"f{n:02}.py" for n in range(30))):
+            _tmp_file(d, name)
+        with pytest.raises(SubmissionError) as raised:
+            c.submit(4, folder=d)
+    listed = ", ".join(["agent.py", *(f"f{n:02}.py" for n in range(9)), "…"])
+    assert f"would hold 31 ({listed})" in str(raised.value)
     assert _created(rec) == []
 
 

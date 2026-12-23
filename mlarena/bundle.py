@@ -1,10 +1,10 @@
-"""Bundles: one archive of a challenge or course directory.
+"""Bundles: one archive of a challenge, course or submission directory.
 
-A bundle is what `push_challenge` / `push_course` upload: a .zip whose root
-is the directory's content (no wrapping folder). The platform extracts and
-applies it in one step, so what is on disk is what gets applied. A course
-export (`export_course_to_dir`) is the same shape the other way:
-`extract_bundle` writes it into a folder.
+A bundle is what `push_challenge` / `push_course` / `upload_submission_bundle`
+upload: a .zip whose root is the directory's content (no wrapping folder).
+The platform extracts and applies it in one step, so what is on disk is what
+gets applied. A course export (`export_course_to_dir`) is the same shape the
+other way: `extract_bundle` writes it into a folder.
 """
 
 import fnmatch
@@ -23,6 +23,8 @@ DEFAULT_EXCLUDES = (
     "__pycache__",
     "*.pyc",
     ".DS_Store",
+    "__MACOSX",
+    "._*",
     ".venv",
     "node_modules",
     ".ipynb_checkpoints",

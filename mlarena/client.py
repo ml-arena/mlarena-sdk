@@ -16,6 +16,7 @@ import os
 import tempfile
 import time
 import warnings
+from collections import Counter
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import quote, urlsplit
@@ -23,7 +24,13 @@ from urllib.parse import quote, urlsplit
 import requests
 import yaml
 
-from mlarena.bundle import bundle_root, check_extract_target, extract_bundle, read_bundle
+from mlarena.bundle import (
+    bundle_files,
+    bundle_root,
+    check_extract_target,
+    extract_bundle,
+    read_bundle,
+)
 from mlarena.chat import ChatConversation
 from mlarena.ci_auth import (
     COURSE_KEY_WHOAMI_PATH,
@@ -58,6 +65,9 @@ class _Unset:
 
 
 _UNSET = _Unset()
+
+# The backend's submission name limit.
+SUBMISSION_NAME_MAX = 40
 
 # A token that expires is renewed this long before it does.
 _TOKEN_RENEW_MARGIN_SEC = 60
@@ -3676,7 +3686,8 @@ class MLArenaClient:
         name from ``challenge(challenge_id)["entry_filename"]`` rather than
         assuming ``submission.csv`` — a challenge may ask for ``pitch.txt`` or
         ``submission.csv.gz``; on a code challenge it is ``agent.py``, plus any
-        helper files.
+        helper files. One file makes no folder: a package goes with the whole
+        submission, through ``upload_submission_bundle()``.
 
         Returns the server response: ``message``, ``validation_message`` and the
         status block (see ``submission()``).
@@ -3700,6 +3711,45 @@ class MLArenaClient:
         self._handle_response(resp, not_found=SubmissionNotFoundError)
         if resp.status_code not in (200, 201):
             raise _failed(SubmissionError, "upload_submission_file", resp)
+        return resp.json()
+
+    def upload_submission_bundle(self, challenge_id: int, submission_id: int,
+                                 path: str | os.PathLike) -> dict:
+        """Replace the files of a code challenge's submission with a folder's,
+        in one step.
+
+        Mirrors `PUT /api/submissions/challenge/{cid}/{sid}/bundle` (multipart
+        field `archive`). `path` is the submission's folder: `agent.py` at its
+        root, the packages and data it uses below. It is zipped by
+        `mlarena.bundle.make_bundle` (`.git`, caches and virtualenvs left
+        out; a symbolic link raises `MLArenaError`). An existing `.zip` /
+        `.tar.gz` is sent as it is: `agent.py` at the archive's root, no
+        folder around it.
+
+        Each file keeps its path in the folder (`my_agent/policy.py`), its
+        name in every other method; a file the folder does not hold is
+        removed from the submission. A refusal raises `SubmissionError` and
+        changes nothing: no `agent.py` at the root, more files or bytes than
+        the challenge takes (400), a file challenge, which takes one file
+        (409).
+
+        Returns what `upload_submission_file()` returns: here too files that
+        fail the validation are a 200 whose `status` is `upload_failed`.
+        """
+        if not os.path.exists(path):
+            raise SubmissionError(f"File not found: {path}")
+        filename, archive = read_bundle(path)
+        resp = self._request("PUT",
+            self._url(
+                f"/submissions/challenge/{challenge_id}/{submission_id}/bundle"
+            ),
+            headers=self._headers(),
+            files={"archive": (filename, archive)},
+            timeout=300,
+        )
+        self._handle_response(resp, not_found=SubmissionNotFoundError)
+        if resp.status_code != 200:
+            raise _failed(SubmissionError, "upload_submission_bundle", resp)
         return resp.json()
 
     def deploy_submission(self, challenge_id: int, submission_id: int) -> dict:
@@ -3973,10 +4023,12 @@ class MLArenaClient:
         language}, ...]}`, the entry file first, then the reports, then the
         rest, each group by name:
 
+        - `name` — the file's path in the submission's folder
+          (`my_agent/policy.py`): what the methods below take as `filename`.
         - `role` — `entry` (the file the challenge runs or scores: `agent.py`,
-          or a file challenge's `submission_filename`), `report` (a
-          `README.md` in any case, rendered on the submission's page, or any
-          `.pdf`), or `other`.
+          or a file challenge's `submission_filename`), `report` (at the
+          root of the folder, a `README.md` in any case, rendered on the
+          submission's page, or any `.pdf`), or `other`.
         - `language` — how the console highlights it (`python`, `markdown`,
           `plaintext`, …), or None when the file is not served as text (a
           binary or PDF, over 1 MB, or not UTF-8): download it with
@@ -4008,7 +4060,7 @@ class MLArenaClient:
         """
         resp = self._request("GET",
             self._url(
-                f"/submissions/challenge/{challenge_id}/{submission_id}/file/{filename}/content"
+                f"/submissions/challenge/{challenge_id}/{submission_id}/file/{quote(filename)}/content"
             ),
             headers=self._headers(),
             timeout=30,
@@ -4026,6 +4078,8 @@ class MLArenaClient:
         carrying the content as the `file` part. Sibling of
         `update_env_file_content` on the authoring side. The backend validates
         the resulting submission folder and returns `{status, validation_message}`.
+        A `filename` in a folder (`my_agent/policy.py`) is one the submission
+        already holds: one file makes no folder (400).
         """
         resp = self._request("PUT",
             self._url(
@@ -4069,14 +4123,16 @@ class MLArenaClient:
         (`file.py`, `download_submission_file`) — the console's download
         button. Unlike `get_submission_file_content()`, which decodes text,
         this writes the bytes as they are, so it is the only way to get model
-        weights (`.pt`, `.pkl`, …) back out of a submission.
+        weights (`.pt`, `.pkl`, …) back out of a submission. A file of a
+        package is written under its own name: `my_agent/policy.py` as
+        `policy.py`.
 
         Readable by every reader of the submission (see `submission()`).
         """
         os.makedirs(dest_dir, exist_ok=True)
         resp = self._request("GET",
             self._url(
-                f"/submissions/challenge/{challenge_id}/{submission_id}/file/{filename}"
+                f"/submissions/challenge/{challenge_id}/{submission_id}/file/{quote(filename)}"
             ),
             headers=self._headers(),
             timeout=300,
@@ -4748,19 +4804,28 @@ class MLArenaClient:
                wait: bool = False,
                timeout_sec: float | None = None,
                poll_sec: float = 5.0, *,
+               folder: str | os.PathLike | None = None,
                deploy: bool = True,
                allow_same_commit: bool = False) -> dict:
         """Convenience: check → create submission → (pick runner) → upload
         files → deploy.
 
-        Either pass `agent=<class>` or `files=[...]` (a list of paths, each
-        uploaded under its base name). `agent=` takes a class (or a module),
-        never a path: the class's source, `inspect.getsource(agent)`, is
-        uploaded as `agent.py`, and that is the class body only — imports,
-        constants and helpers outside the class are not in it. An agent that
-        needs them is a file: pass `files=["agent.py", ...]`.
-        `submission_name` defaults to the class name, or to the first file's
-        base name without extension.
+        Pass exactly one of `agent=<class>`, `files=[...]` (a list of paths,
+        each uploaded under its base name) or `folder=<directory>`.
+
+        `agent=` takes a class (or a module), never a path: the class's
+        source, `inspect.getsource(agent)`, is uploaded as `agent.py`, and
+        that is the class body only — imports, constants and helpers outside
+        the class are not in it. An agent that needs them is a file: pass
+        `files=["agent.py", ...]`.
+
+        `folder=` takes the folder of a code challenge's agent: `agent.py`
+        at its root, the packages and data it uses below. Every file keeps
+        its path (`upload_submission_bundle()`, which says what stays out).
+
+        `submission_name` defaults to the class name, to the first file's
+        base name without extension, or to the folder's name, cut to the 40
+        characters a name can have.
 
         Optional runner selection:
             runtime:    the runtime's name, one the challenge offers
@@ -4776,14 +4841,16 @@ class MLArenaClient:
 
         Before anything is created, one `challenge()` read checks what needs
         no submission, and raises `SubmissionError` (`MLArenaError` for an
-        unknown runtime name) with no submission left behind: the challenge's
-        `status` (with `deploy=True`, a challenge that is not `started` takes
-        no deploy: `draft`, `stopped` or `ended`), the runtime
-        (a name or an id the challenge does not offer), the `agent=`
-        argument (a path, an instance, a class without readable source, a
-        challenge whose entry file is not `agent.py`), the files (a missing
-        path, two files with one base name, more files than
-        `max_upload_files` or more bytes than `max_upload_size_bytes`).
+        unknown runtime name or a symbolic link in the folder) with no
+        submission left behind: the challenge's `status` (with `deploy=True`,
+        a challenge that is not `started` takes no deploy: `draft`, `stopped`
+        or `ended`), the runtime (a name or an id the challenge does not
+        offer), the `agent=` argument (a path, an instance, a class without
+        readable source), the files (a missing path, two files with one base
+        name), the folder (not a directory, no `agent.py` at its root), an
+        `agent=` or a `folder=` on a challenge whose entry file is not
+        `agent.py`, and what is sent (more files than `max_upload_files` or
+        more bytes than `max_upload_size_bytes`).
         The server still validates every upload.
 
         After the uploads, the submission's `is_deployable` is checked (one
@@ -4827,11 +4894,14 @@ class MLArenaClient:
         "already_submitted": True, "status": <submission()>}`. Pass
         `allow_same_commit=True` to submit it again.
         """
-        if (agent is None) == (files is None):
-            raise SubmissionError("Provide exactly one of agent= or files=")
+        if sum(source is not None for source in (agent, files, folder)) != 1:
+            raise SubmissionError("Provide exactly one of agent=, files= or folder=")
         if files is not None and isinstance(files, (str, bytes, os.PathLike)):
             raise SubmissionError(
                 f"files= takes a list of paths: files=[{files!r}]")
+        if folder is not None and not os.path.isdir(folder):
+            raise SubmissionError(
+                f"folder= takes a directory: {os.fspath(folder)!r} is not one")
         if runtime_id is not None and runtime is not None:
             raise SubmissionError("Provide at most one of runtime_id= or runtime=")
         if wait and not deploy:
@@ -4866,11 +4936,26 @@ class MLArenaClient:
                 f"its runtimes: {listed or 'none'}"
             )
 
+        entry_filename = challenge["entry_filename"]
+        if files is None and entry_filename != "agent.py":
+            raise SubmissionError(
+                f"Challenge {challenge_id} does not take an agent.py "
+                + (f"(its submission is {entry_filename!r}): pass files=[...]"
+                   if entry_filename is not None else "(it takes no upload)")
+            )
+        agent_source = None
         if agent is not None:
-            agent_source = _agent_source(agent, challenge["entry_filename"], challenge_id)
+            agent_source = _agent_source(agent)
             uploads = [("agent.py", len(agent_source.encode("utf-8")))]
+        elif folder is not None:
+            paths = bundle_files(folder)
+            if "agent.py" not in paths:
+                raise SubmissionError(
+                    f"{os.fspath(folder)!r} holds no agent.py at its root: put it "
+                    f"there, with its packages in folders next to it")
+            uploads = [(path, os.path.getsize(os.path.join(folder, path)))
+                       for path in paths]
         else:
-            agent_source = None
             for path in files:
                 if not os.path.isfile(path):
                     raise SubmissionError(f"File not found: {path}")
@@ -4881,7 +4966,8 @@ class MLArenaClient:
         try:
             created = self.create_submission(
                 challenge_id,
-                submission_name or _default_submission_name(agent, files),
+                submission_name
+                or _default_submission_name(agent, files, folder)[:SUBMISSION_NAME_MAX],
                 allow_same_commit=allow_same_commit,
             )
         except SubmissionError as err:
@@ -4916,6 +5002,9 @@ class MLArenaClient:
                     f.write(agent_source)
                 self.upload_submission_file(
                     challenge_id, submission_id, agent_py)
+            elif folder is not None:
+                self.upload_submission_bundle(
+                    challenge_id, submission_id, folder)
             else:
                 for path in files:
                     self.upload_submission_file(
@@ -8587,9 +8676,12 @@ def _manifest_course_slug(base: str) -> str:
     return str(slug)
 
 
-def _default_submission_name(agent, files) -> str:
+def _default_submission_name(agent, files, folder) -> str:
     if agent is not None:
         return getattr(agent, "__name__", "submission")
+    if folder is not None:
+        # Absolute first: "." and "my_bot/" have no name of their own.
+        return os.path.basename(os.path.abspath(folder))
     if files:
         return os.path.splitext(os.path.basename(files[0]))[0]
     return "submission"
@@ -8641,18 +8733,11 @@ def _check_agent_argument(agent) -> None:
         )
 
 
-def _agent_source(agent, entry_filename: str | None, challenge_id: int) -> str:
+def _agent_source(agent) -> str:
     """The text `submit(agent=…)` uploads as `agent.py`: the source of a
     class (that class only: imports and helpers outside it are not in it)
-    or of a module (the whole file). Refused before anything is created on
-    a challenge whose entry file is not `agent.py`, or when the source
-    cannot be read."""
-    if entry_filename != "agent.py":
-        raise SubmissionError(
-            f"Challenge {challenge_id} does not take an agent.py "
-            + (f"(its submission is {entry_filename!r}): pass files=[...]"
-               if entry_filename is not None else "(it takes no upload)")
-        )
+    or of a module (the whole file). Refused before anything is created
+    when the source cannot be read."""
     try:
         return inspect.getsource(agent)
     except (OSError, TypeError) as err:
@@ -8667,10 +8752,11 @@ def _check_upload_limits(challenge_id: int, challenge: dict,
                          uploads: list[tuple[str, int]]) -> None:
     """Refuse, before the create, uploads the challenge's served limits
     (`max_upload_files`, `max_upload_size_bytes`) already refuse. `uploads`
-    is `(file name, size in bytes)` per file. The server stays the judge;
-    a None limit is one the challenge does not serve."""
+    is `(file name, size in bytes)` per file, a folder's file named by its
+    path. The server stays the judge; a None limit is one the challenge
+    does not serve."""
     names = [name for name, _size in uploads]
-    duplicates = sorted({name for name in names if names.count(name) > 1})
+    duplicates = sorted(name for name, count in Counter(names).items() if count > 1)
     if duplicates:
         raise SubmissionError(
             f"Two files share the name {', '.join(duplicates)}: a submission "
@@ -8681,10 +8767,12 @@ def _check_upload_limits(challenge_id: int, challenge: dict,
     # template), so it counts whether or not it is uploaded.
     stored = set(names) | ({"agent.py"} if challenge["entry_filename"] == "agent.py" else set())
     if max_files is not None and len(stored) > max_files:
+        # A folder can hold thousands: the first ones say what is being sent.
+        shown = sorted(stored)[:10] + (["…"] if len(stored) > 10 else [])
         raise SubmissionError(
             f"Challenge {challenge_id} takes at most {max_files} file(s) per "
             f"submission; this one would hold {len(stored)} "
-            f"({', '.join(sorted(stored))})"
+            f"({', '.join(shown)})"
         )
     max_bytes = challenge["max_upload_size_bytes"]
     total = sum(size for _name, size in uploads)

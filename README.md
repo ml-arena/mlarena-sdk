@@ -41,6 +41,10 @@ client.submit(ch["id"], agent=Agent)              # create + upload + deploy
 # that needs them is a file:
 client.submit(ch["id"], files=["agent.py", "model.pkl"], runtime="torch")
 
+# An agent with packages is a folder: agent.py at its root, every file kept
+# at its path (my_bot/agent.py, my_bot/my_agent/policy.py).
+client.submit(ch["id"], folder="my_bot", runtime="torch")
+
 client.status()                                   # the last submission
 client.leaderboard(ch["id"])                      # a DataFrame with pandas
 ```
@@ -54,12 +58,35 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   one missing a method the template declares.
 - On a file challenge, upload the file it names:
   `client.submit(cid, files=[...])` with `challenge(cid)["entry_filename"]`
-  (e.g. `submission.csv`) among them; `agent=` is refused there.
+  (e.g. `submission.csv`) among them; `agent=` and `folder=` are refused there.
 - `submit` checks before it creates anything: the runtime name or id
   (`runtime_options(cid)`), the `agent=` argument (a class, not a path or an
-  instance), the files against `max_upload_files` and `max_upload_size_bytes`.
-  An error once the submission exists (a refused upload, a deploy over your
-  daily quota) carries `err.submission_id` and says how to deploy or delete it.
+  instance), the `agent.py` at the root of a `folder=`, the files against
+  `max_upload_files` and `max_upload_size_bytes`. An error once the submission
+  exists (a refused upload, a deploy over your daily quota) carries
+  `err.submission_id` and says how to deploy or delete it.
+
+## 4.47.0 — a submission can be a folder
+
+On a code challenge an agent may hold packages and data in folders: `agent.py`
+at the root, `my_agent/policy.py` and `weights/model.bin` below. A file's name is
+its path in that folder, in every method.
+
+- **`submit(challenge_id, folder="my_bot")`**, in place of `agent=` or `files=`,
+  sends the whole folder in one request; the submission is named after it. A
+  folder with no `agent.py` at its root, or over the challenge's limits, is
+  refused before anything is created. `.git`, `.venv`, `node_modules`, caches and
+  system files stay out; a symbolic link is refused.
+- **`upload_submission_bundle(challenge_id, submission_id, path)`** replaces the
+  files of a submission with a folder's, or with a `.zip` / `.tar.gz` of it made
+  elsewhere: a file the folder does not hold is removed.
+- `get_submission_file_content()`, `update_submission_file_content()`,
+  `download_submission_file()` and `delete_submission_file()` take the path
+  (`"my_agent/policy.py"`), the `name` that `list_submission_files()` gives. A
+  download is written under the file's own name (`policy.py`). `role` is `report`
+  at the root of the folder only.
+- **`mlarena submit --dir my_bot`** submits the folder with its sub-folders. On a
+  file challenge `--dir` is still the folder of its one file.
 
 ## 4.46.0 — an invitation names its course, a submission its challenge's status
 
@@ -2559,6 +2586,7 @@ composition of the client's methods, on the same routes as the console:
 ```bash
 mlarena whoami
 mlarena submit --challenge lunar-lander-v3 --files agent.py model.pt --runtime torch --wait
+mlarena submit --challenge lunar-lander-v3 --dir my_bot
 mlarena challenge push ./my-challenge --challenge my-challenge --dry-run
 mlarena course push ./my-course --dry-run
 mlarena course status --course my-course
@@ -2569,8 +2597,10 @@ mlarena course export my-course ./my-course
   URL; it exits 1 when the server does not accept the credential.
 - `mlarena submit --challenge <slug-or-id> [--files a b … | --dir DIR] [--name NAME] [--runtime NAME] [--no-deploy] [--wait [--timeout SEC]] [--allow-same-commit]`
   creates a submission, uploads the files and deploys it; it prints the
-  submission's URL. Uploads are flat: a sub-folder is refused, not flattened.
-  On a file challenge the single file given is stored as the challenge's
+  submission's URL. `--files` stores each file under its base name; `--dir`
+  submits a folder, `agent.py` at its root, with its sub-folders
+  (`submit(folder=…)`). On a file challenge the one file, given by `--files` or
+  alone in `--dir`, is stored under the name the challenge expects, as its
   submission file. `--wait` returns once the deploy has settled and fails
   with the failure message when it failed; after `--timeout` seconds (default
   1800) it stops waiting and exits 1, and the submission keeps running. A `requirements.txt` is not
@@ -2729,14 +2759,15 @@ Create a client. `api_key` is the full `mlk_<scope>_<lookup>_<secret>` token, `c
 
 ### Submissions (user scope)
 
-- `client.submit(challenge_id, agent=None, files=None, submission_name=None, runtime_id=None, runtime=None, wait=False, timeout_sec=None, poll_sec=5.0, *, deploy=True, allow_same_commit=False)` — one-shot check + create + (pick runner) + upload + deploy. `agent=` is a class (its source only, as `agent.py`) or a module; `files=` a list of paths. Before the create it refuses an unknown runtime, a path or an instance as `agent=`, `agent=` on a challenge whose entry file is not `agent.py`, a missing file, two files with one base name, and files over `max_upload_files` / `max_upload_size_bytes`. Every error raised after the create carries `err.submission_id` (nothing is deleted). Returns `{"submission_id", "deploy"}`, plus `"status"` with `wait=True`; `deploy=False` stops after the upload check. From a GitHub Actions run, a commit that already made a submission returns `{"submission_id", "deploy": None, "already_submitted": True, "status"}` unless `allow_same_commit=True`.
+- `client.submit(challenge_id, agent=None, files=None, submission_name=None, runtime_id=None, runtime=None, wait=False, timeout_sec=None, poll_sec=5.0, *, folder=None, deploy=True, allow_same_commit=False)` — one-shot check + create + (pick runner) + upload + deploy. Exactly one of `agent=`, a class (its source only, as `agent.py`) or a module; `files=`, a list of paths; `folder=`, a directory with `agent.py` at its root, sent whole (`upload_submission_bundle`). Before the create it refuses an unknown runtime, a path or an instance as `agent=`, `agent=` or `folder=` on a challenge whose entry file is not `agent.py`, a `folder=` with no `agent.py` at its root, a missing file, two files with one base name, and files over `max_upload_files` / `max_upload_size_bytes`. Every error raised after the create carries `err.submission_id` (nothing is deleted). Returns `{"submission_id", "deploy"}`, plus `"status"` with `wait=True`; `deploy=False` stops after the upload check. From a GitHub Actions run, a commit that already made a submission returns `{"submission_id", "deploy": None, "already_submitted": True, "status"}` unless `allow_same_commit=True`.
 - `client.create_submission(challenge_id, submission_name, copy_from_submission_id=None, *, allow_same_commit=False)` — from a GitHub Actions run, a second create for the same commit is a 409 whose `err.body["submission_id"]` is the existing submission.
 - `client.copyable_submissions()` — your submissions that can seed a new one (the ids `copy_from_submission_id` takes), across every challenge.
 - `client.upload_submission_file(challenge_id, submission_id, file_path)` — multipart upload from disk. The file is stored under its basename: on a file challenge that name must be `challenge(cid)["submission_filename"]`, which is not always `submission.csv`.
-- `client.update_submission_file_content(challenge_id, submission_id, filename, content)` — upload from a string (template render → upload).
-- `client.list_submission_files(challenge_id, submission_id)` — the files' metadata: `name`, `size`, `role` (`entry` | `report` | `other`) and `language` (None when the file is not served as text: download it).
+- `client.upload_submission_bundle(challenge_id, submission_id, path)` — replace a code challenge's submission with a folder (`agent.py` at its root, its packages below), or with a `.zip` / `.tar.gz` of it, in one all-or-nothing step: each file keeps its path, and a file the folder does not hold is removed. A file challenge is a 409.
+- `client.update_submission_file_content(challenge_id, submission_id, filename, content)` — upload from a string (template render → upload). A `filename` in a folder must be a file the submission already holds.
+- `client.list_submission_files(challenge_id, submission_id)` — the files' metadata: `name` (its path in the submission's folder, `my_agent/policy.py`: the `filename` of the other methods), `size`, `role` (`entry` | `report` | `other`) and `language` (None when the file is not served as text: download it).
 - `client.get_submission_file_content(challenge_id, submission_id, filename)` — fetch one file's text.
-- `client.download_submission_file(challenge_id, submission_id, filename, dest_dir=".")` — write one file to disk byte-for-byte; the only way to get binary files (model weights) back out.
+- `client.download_submission_file(challenge_id, submission_id, filename, dest_dir=".")` — write one file to disk byte-for-byte, under its own name in `dest_dir`; the only way to get binary files (model weights) back out.
 - `client.delete_submission_file(challenge_id, submission_id, filename)`
 - `client.deploy_submission(challenge_id, submission_id)` — a refusal is a 409 `SubmissionError`; for a quota, or on an open challenge when your free credits there are used up and you have none of your own, `err.body` is `{"error", "deployment_limits", "active_submission_limits", "participant_credits"}`. A challenge on hold takes the deploy: its runs wait.
 - `client.delete_submission(challenge_id, submission_id)` — a chat challenge's submission cannot be deleted (409).
@@ -2855,7 +2886,8 @@ cid = 42  # challenge id
 print(c.runtime_options(cid)[["name", "display_name"]])
 
 # 2. Create the submission + pin the runtime + upload files + deploy in one call
-#    (without runtime=, it runs on the challenge's default runtime)
+#    (without runtime=, it runs on the challenge's default runtime; an agent
+#    with packages is folder="my_bot" in place of files=)
 sub = c.submit(cid, files=["agent.py", "model.pkl"], runtime="sklearn")
 sid = sub["submission_id"]
 
