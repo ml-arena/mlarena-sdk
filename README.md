@@ -61,6 +61,26 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.45.0 — a refusal says what is wrong and what to do
+
+No method, key, code or `reason` changed: only the sentences in `err.body["error"]`,
+so read the `reason` or the served flags, never the words.
+
+- **On hold is not paused.** A challenge on hold (`on_hold`, its owner's quota is
+  used up) says "This challenge is not scoring right now. Your teacher has been
+  told." ("Its organizer…" on an open challenge), and where a deploy waits, "Your
+  submission is saved and is scored once it resumes." "This challenge is paused."
+  is a stopped one, a chat's and an exercise set's too.
+- **No raw status in a sentence**: a refused deploy, file change, runtime change
+  or added match names what is wrong ("This submission is already live."), and a
+  limit its figure ("All 2 deploys this challenge allows in 24 h are used.").
+- `submit()` says the same on a challenge that is not open: "This challenge is
+  not open: it takes no new submission now." `wait_for_chat_agent()` says it is
+  not open too.
+- `credits()`: the docstring says what `full_grant` and `pct_used` mean.
+  `full_grant` is what the balance may spend this month, `pct_used` the share of
+  it already charged since the 1st (0 to 100, rounded down).
+
 ## 4.44.0 — a participant's credits on an open challenge
 
 An open challenge gives each participant free credits. Once they are used, your

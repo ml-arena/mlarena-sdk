@@ -15,7 +15,7 @@ class MLArenaError(Exception):
       challenge's files, a self-test and Start are refused with it; nothing
       is written, and the call succeeds again once the owner has credits
       (`credits()`).
-    - `"on_hold"` (409): the challenge is paused (its owner's credits are
+    - `"on_hold"` (409): the challenge is on hold (its owner's credits are
       used up). A chat conversation or message and an exercise Check are
       refused with it; the sentence names no credit. A deploy is not
       refused: its runs wait.

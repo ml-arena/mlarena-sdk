@@ -744,7 +744,7 @@ class MLArenaClient:
         only on a `vm` machine (polled every minute by simulationmanager).
         `vm_health_ok=False` means the GPU VM is currently unreachable and
         submissions will queue rather than run. `on_hold` is True while the
-        challenge is paused (its owner's credits are used up): a deploy is
+        challenge is on hold (its owner's credits are used up): a deploy is
         accepted and its runs wait, a chat message or an exercise check is
         refused; `on_hold_message` is the sentence to show a participant
         then, None otherwise. The agent sizing a submission
@@ -1112,7 +1112,7 @@ class MLArenaClient:
         Content rows serve: `hidden` (no module, or its module unpublished),
         `not_open` (a draft), `open` (it takes submissions) or `closed`;
         None on an open challenge. `on_hold` is True
-        while the challenge is paused
+        while the challenge is on hold
         because its owner's credits are used up (its queued
         runs wait, its chat or exercise pod is stopped, Start and test runs
         are refused); `on_hold_message` says so for you (the owner, or
@@ -3719,8 +3719,8 @@ class MLArenaClient:
         `submission_deploy_status()` returns, so the caller can read
         `next_deploy_available_at`, `active_submissions_remaining` or
         `participant_credits["can_spend"]` off the
-        exception without another call. A challenge that is paused (on
-        hold) takes the deploy: its runs wait and are scored once it
+        exception without another call. A challenge on hold takes the
+        deploy: its runs wait and are scored once it
         resumes. `EnrollmentRequiredError` on a
         course challenge whose course you are not enrolled in.
         """
@@ -4166,7 +4166,7 @@ class MLArenaClient:
           `in_queue_for_second`; all-null when nothing is queued. Also why
           the runs wait: `challenge_updating` / `challenge_updating_message`
           (the challenge's files are being updated) and `challenge_on_hold` /
-          `challenge_on_hold_message` (the challenge is paused: see
+          `challenge_on_hold_message` (the challenge is on hold: see
           `challenge`'s `on_hold`).
         - the numbers of its board line, under the leaderboard row's names:
           `score`, `score_ci95`, `metrics`, `metrics_window`,
@@ -4837,7 +4837,7 @@ class MLArenaClient:
         if deploy and challenge["status"] != "started":
             # The deploy route's own 409, said before a submission exists.
             raise SubmissionError(
-                f"Challenge {challenge_id} is {challenge['status']}: deploys are closed. "
+                "This challenge is not open: it takes no new submission now. "
                 "Nothing was created; submit(..., deploy=False) creates the "
                 "submission and uploads its files without deploying."
             )
@@ -4967,8 +4967,7 @@ class MLArenaClient:
             latest = final["latest_deploy"]
             reason = (latest.get("failure_message")
                       or final.get("last_status_message")
-                      or f"Submission {submission_id} ended in "
-                         f"deploy_failed without a message")
+                      or f"Submission {submission_id} failed without a message")
             # Who the verdict blames (participant | challenge |
             # platform), when the server's verdict said.
             owner = latest.get("failure_owner")
@@ -5346,7 +5345,7 @@ class MLArenaClient:
         `agent_offline` | `session_limit_reached`; None exactly when
         `can_open` is true). `course` and `on_hold_message` are
         `challenge()`'s: the course of a course challenge (None for an open
-        challenge) and the sentence to show while the challenge is paused
+        challenge) and the sentence to show while the challenge is on hold
         (None otherwise). `charter_accepted_at_ts` is when you accepted the
         charter, None until your first conversation. `my_progress` is
         `challenge()["my_progress"]`: your own progress cell on a course
@@ -5386,8 +5385,8 @@ class MLArenaClient:
             view = self.chat_challenge(challenge_id)
             if view["status"] != "started":
                 raise MLArenaError(
-                    f"wait_for_chat_agent: challenge {challenge_id} is "
-                    f"{view['status']!r}, not started — its agent does not run"
+                    f"wait_for_chat_agent: challenge {challenge_id} is not open: "
+                    "its agent does not run"
                 )
             if view["env_status"] == "error":
                 raise MLArenaError(
@@ -5499,7 +5498,7 @@ class MLArenaClient:
         `session_closed` | `turn_in_flight` | `challenge_not_started` |
         `challenge_stopped` | `challenge_ended` | `enrollment_required` —
         the session's owner is no longer enrolled in the challenge's course
-        — | `on_hold` — the challenge is paused: nothing more is sent until
+        — | `on_hold` — the challenge is on hold: nothing more is sent until
         it resumes — | `agent_offline`
         | `turn_limit_reached`, None exactly when `can_send` is true), and
         `hud`: what the agent shows above the conversation after its last
@@ -5554,7 +5553,7 @@ class MLArenaClient:
         `MLArenaError` with the server's reason when it refuses (409: the
         challenge is not started, a turn is already in flight on this
         session, the session is not `open`, `max_turns_per_session` is
-        reached, or the challenge is paused: that 409 carries
+        reached, or the challenge is on hold: that 409 carries
         `.body["reason"] == "on_hold"` beside `error`, the `can_send_reason`
         of the session). `EnrollmentRequiredError`
         when you are no longer enrolled in the challenge's course.
@@ -5954,8 +5953,8 @@ class MLArenaClient:
         inactive key or a hidden challenge; `MLArenaError` with the server's
         reason on a refusal — 409 while an attempt of this exercise is still
         in flight for your group (`.body["attempt_id"]` names it), when the
-        challenge is a draft (not started) or closed (stopped or ended), or
-        when the set is paused (`.body["reason"] == "on_hold"` beside
+        challenge is a draft (not started), paused (stopped) or closed
+        (ended), or when the set is on hold (`.body["reason"] == "on_hold"` beside
         `error`: nothing is written); 429
         over the challenge's per-minute attempt cap (`.body
         ["max_attempts_per_minute"]`, per group, last 60 s); 400 for `code`
@@ -6365,10 +6364,13 @@ class MLArenaClient:
         grants you some). Each is `{balance, overrun, full_grant,
         monthly_grant, pct_used, alert_pct, grants}`. `monthly_grant` is what
         this month's free grant holds (`"0.0000"` when there is none, always
-        on `participation`; `full_grant` adds the other active grants), and
-        `balance` is negative while there is an `overrun` (what work already
-        running cost after the balance reached 0; the next grant covers it
-        first), `pct_used` the share of `full_grant` used (0 to 100),
+        on `participation`), and `balance` is negative while there is an
+        `overrun` (what work already running cost after the balance reached
+        0; the next grant covers it first). `full_grant` is what the balance
+        may spend this month: what it was charged since the 1st, 00:00 UTC,
+        plus what it still holds. `pct_used` is the share of it already
+        charged (0 to 100, rounded down; 100 once `balance` is at 0 or below,
+        0 when nothing is granted and nothing owed),
         `alert_pct` the alert level reached (80, 100 or None), and `grants`
         (oldest first) each `{id, kind, amount, consumed, expires_at_ts,
         note, created_at_ts, is_active}`, `kind` being `monthly` (the free

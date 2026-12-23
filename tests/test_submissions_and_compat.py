@@ -750,8 +750,11 @@ def test_submit_refuses_an_unknown_runtime_before_creating_anything():
 def test_submit_refuses_a_challenge_that_takes_no_deploy_before_creating_anything():
     for status in ("draft", "stopped", "ended"):
         c, rec = make_client(_challenge_router(status=status))
-        with pytest.raises(SubmissionError, match=f"is {status}: deploys are closed"):
+        with pytest.raises(SubmissionError) as e:
             c.submit(4, agent=MyAgent)
+        assert str(e.value) == (
+            "This challenge is not open: it takes no new submission now. Nothing was created; "
+            "submit(..., deploy=False) creates the submission and uploads its files without deploying.")
         assert _created(rec) == []
     # Without a deploy the status is the server's to judge: the create goes out.
     c, rec = make_client(_challenge_router(status="stopped"))

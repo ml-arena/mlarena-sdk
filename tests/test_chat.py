@@ -623,7 +623,8 @@ def test_wait_for_chat_agent_returns_on_a_reason_time_does_not_change(monkeypatc
 
 
 @pytest.mark.parametrize("view, reason", [
-    ({"status": "stopped", "env_status": "ready", "agent_online": False}, "is 'stopped'"),
+    ({"status": "stopped", "env_status": "ready", "agent_online": False},
+     "^wait_for_chat_agent: challenge 4 is not open: its agent does not run$"),
     ({"status": "started", "env_status": "error", "agent_online": False}, "failed to load"),
 ])
 def test_wait_for_chat_agent_does_not_wait_for_an_agent_that_cannot_come(monkeypatch, clock, view, reason):
@@ -706,7 +707,7 @@ def test_chat_names_are_exported_at_package_level():
     assert mlarena.ChatConversation is ChatConversation
     assert mlarena.ChatSessionNotFoundError is ChatSessionNotFoundError
     assert issubclass(mlarena.ChatSessionNotFoundError, mlarena.NotFoundError)
-    assert mlarena.__version__ == "4.44.0"
+    assert mlarena.__version__ == "4.45.0"
 
 
 def test_update_chat_settings_sends_max_concurrent_turns(monkeypatch):
