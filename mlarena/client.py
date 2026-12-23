@@ -797,7 +797,8 @@ class MLArenaClient:
         users enrolled in it; a refusal raises `EnrollmentRequiredError`),
         `my_credits` (what you have to spend on an open challenge, the
         `participant_credits` of `submission_deploy_status()`; None on a
-        course challenge, for its staff and without a credential)
+        course challenge, on one with a prize (its host pays every run),
+        for its staff and without a credential)
         and `can_copy` (you may copy it into a course of yours,
         `use_example_challenge` / `add_course_challenge(
         copy_from_challenge_id=…)`: a started, stopped or ended challenge
@@ -3763,7 +3764,8 @@ class MLArenaClient:
           strings, and `can_spend`. With `can_spend` False a deploy and an
           added match are refused, and your submissions sit out of the
           scheduled runs. None where no credit is asked of you: a course
-          challenge, a challenge you are staff of, a machine that charges
+          challenge, a challenge with a prize (its host pays every run), a
+          challenge you are staff of, a machine that charges
           nothing.
         - `can_add_match` — whether `add_match` would take a match of this
           submission now, the daily quota and your credits aside (those are
