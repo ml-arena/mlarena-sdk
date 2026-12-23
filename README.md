@@ -61,6 +61,17 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.46.0 — an invitation names its course, a submission its challenge's status
+
+Two keys more, nothing renamed or removed.
+
+- **`received_invitations()`** and every other invitation the team methods
+  return carry `course_id`: the course of the team's challenge, None for an open
+  challenge.
+- **`my_submissions()` rows** carry `challenge_status`, the challenge's own
+  `status` (`started`, `stopped`, `ended`…): which of your submissions are on a
+  challenge that still runs.
+
 ## 4.45.0 — a refusal says what is wrong and what to do
 
 No method, key, code or `reason` changed: only the sentences in `err.body["error"]`,

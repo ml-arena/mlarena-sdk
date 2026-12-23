@@ -535,8 +535,10 @@ class MLArenaClient:
 
         Mirrors ``POST /api/teams/{team_id}/invitations`` and returns the
         created invitation (its team, its challenge: ``challenge_id``,
-        ``challenge_name``, ``challenge_slug``, recipient and sender). 409 if the recipient is already on a team for the
-        challenge, 400 if an invitation is already pending for them.
+        ``challenge_name``, ``challenge_slug`` and ``course_id``, None for an
+        open challenge, recipient and sender). 409 if the recipient is already
+        on a team for the challenge, 400 if an invitation is already pending
+        for them.
         """
         resp = self._request("POST", self._url(f"/teams/{team_id}/invitations"),
                              headers=self._headers(json_body=True),
@@ -565,7 +567,8 @@ class MLArenaClient:
         With ``challenge_id``, only the invitations to a team of that
         challenge; without it, every challenge's. Each invitation names its
         team's challenge: ``challenge_id``, ``challenge_name``,
-        ``challenge_slug`` (as every invitation the team methods return).
+        ``challenge_slug`` and its ``course_id``, None for an open challenge
+        (as every invitation the team methods return).
         """
         params = {} if challenge_id is None else {"challenge_id": challenge_id}
         resp = self._request("GET", self._url("/teams/invitations/received"),
@@ -4388,8 +4391,10 @@ class MLArenaClient:
         submissions are `active`; a teammate's is not counted) and
         `course_cells`. The daily deploys left are per challenge:
         `submission_deploy_status()`. Each row carries `id`, `submission_name`, `challenge_id`,
-        `challenge_name`, `course_id`, `course_name`, `course_slug` (the
-        challenge's course; all three None for an open challenge),
+        `challenge_name`, `challenge_status` (the challenge's own `status`: a
+        submission stays listed once its challenge has stopped or ended),
+        `course_id`, `course_name`, `course_slug` (the challenge's course; all
+        three None for an open challenge),
         `kernel_version`, `capabilities` (the kind's flags, as
         `challenge()` serves them; None without a configuration),
         `rank`, `created_at_ts`, `challenge_start_date_ts`

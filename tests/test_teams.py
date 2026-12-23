@@ -75,7 +75,7 @@ TEAM = {
 
 INVITATION = {
     "id": 5, "team_id": 3, "team_name": "Team A",
-    "challenge_id": 4, "challenge_name": "Titanic", "challenge_slug": "titanic",
+    "challenge_id": 4, "challenge_name": "Titanic", "challenge_slug": "titanic", "course_id": None,
     "user_id": 7, "username": "invitee",
     "sender_id": 2, "sender_username": "leader",
     "status": "pending", "created_at_ts": "2026-09-01T10:05:00Z",
