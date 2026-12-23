@@ -61,6 +61,22 @@ client.leaderboard(ch["id"])                      # a DataFrame with pandas
   An error once the submission exists (a refused upload, a deploy over your
   daily quota) carries `err.submission_id` and says how to deploy or delete it.
 
+## 4.41.0 — a run says what it was charged for, a paused challenge stays to do
+
+- A run's `credits` (`submission_runs()`, `creator_runs()`, the run of
+  `benchmark_status()`; the challenge's staff only) carries `cpu_time_sec` and
+  `gpu_busy_sec`, the CPU and the GPU time its attempts used, beside `amount`,
+  `seconds` and `kind`. Both are None on a run nothing was measured of (an
+  older one, or one lost before the platform measured it): it was charged for
+  its `seconds`.
+- **A paused challenge stays to do**: on a progress cell (`my_progress()`,
+  `course_progress()`, `challenge()["my_progress"]`), `todo` is now True on a
+  paused (`stopped`, not archived) challenge you have not passed; an
+  ended one still leaves nothing to do. So a course with one is not `done`,
+  and `my_todo()`, `challenges_todo` and `due_soon` count it.
+  `list_courses()`'s `next_due` still names only a challenge that takes
+  submissions, so it can be None while `challenges_todo` is not 0.
+
 ## 4.40.0 — a run costs the CPU and the GPU it used
 
 **Breaking, with no alias**: a machine's `rate` is its `price`.

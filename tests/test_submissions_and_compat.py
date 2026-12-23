@@ -1438,6 +1438,25 @@ def test_run_rows_keep_the_footprint_columns_as_served():
         assert key in doc, key
 
 
+def test_a_runs_credits_carry_what_it_used_as_served():
+    """What a run was charged for: `cpu_time_sec` and `gpu_busy_sec` over its
+    attempts, None (never 0) on a run nothing was measured of. The docstring
+    names every key."""
+    measured = {"amount": "9.4000", "seconds": 240.0, "cpu_time_sec": 192.0,
+                "gpu_busy_sec": 24.0, "kind": "participant_run"}
+    lost = {**measured, "amount": "4.0000", "cpu_time_sec": None, "gpu_busy_sec": None}
+    page = {"runs": [{"simulation_result_id": 3, "credits": measured, "submission_results": []},
+                     {"simulation_result_id": 4, "credits": lost, "submission_results": []}],
+            "total": 2}
+    c, _ = make_client(lambda *_: (200, page))
+    for runs in (c.submission_runs(5)["runs"], c.creator_runs(7)["runs"]):
+        assert [run["credits"] for run in runs] == [measured, lost]
+    doc = MLArenaClient.submission_runs.__doc__
+    credits_doc = doc[doc.index("`credits`"):doc.index("`job_retry_count`")]
+    for key in measured:
+        assert f"`{key}`" in credits_doc, key
+
+
 def test_leaderboard_key_colliding_with_a_row_column_raises():
     if not _has_pandas():
         return

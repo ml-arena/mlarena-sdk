@@ -4193,9 +4193,16 @@ class MLArenaClient:
           `lost`, or the challenge's `resource_limit_exceeded`: its env out
           of memory, or a container evicted for its disk; not retried) +
           `job_error_message` (served to the challenge's staff only),
-          `credits` (what the run was charged, `{amount, seconds, kind}`,
-          for the challenge's staff; None for anyone else and for a run
-          that was not charged),
+          `credits` (what the run was charged, for the challenge's staff;
+          None for anyone else and for a run that was not charged:
+          `amount`, a four-decimal string; `seconds`, how long its attempts
+          ran; `cpu_time_sec` and `gpu_busy_sec`, the CPU and the GPU time
+          they used, which its machine's `price` counts by the minute;
+          `kind`, `participant_run`, `scheduled_run` or `author_run`. Each
+          figure is the sum over the run's attempts; a quantity adds the
+          attempts that have it and is None, never 0, when none has: the GPU
+          of a run that used none, both of a run nothing measured. An attempt
+          that was not measured is charged its `seconds`),
           `job_retry_count`, `simulation_result_id`, `submission_deploy_id`
           (the attempt that queued it), `added_by` (who added the run
           outside the platform's schedule: `participant` from `add_match`,
@@ -6486,9 +6493,10 @@ class MLArenaClient:
         `progress_state`.
         `next_due` is your next hand-in in the course,
         `{challenge, due_at_ts, status, past_due, due_soon}`: the earliest-due of your progress
-        cells still `todo` (the cell `my_progress()` serves), an overdue one
-        first, ties in course order; None when no cell with a due date is
-        still to do.
+        cells still `todo` (the cell `my_progress()` serves) on a challenge
+        that takes submissions (never a paused one, though it is still
+        `todo`), an overdue one first, ties in course order; None when there
+        is no such cell with a due date.
         Returns a DataFrame if pandas is installed, else a list of dicts.
 
         A challenge's course is `challenge(id)["course_id"]` (4.23.0 removed
@@ -6723,7 +6731,8 @@ class MLArenaClient:
         None), `todo` whether it is still yours to do (`status`
         `not_submitted`, `scoring`, `failed` or `below_bar` on a challenge
         that still takes submissions — started, its end not passed —,
-        overdue included) and `team_name` names your team on it (else None).
+        overdue included, or that is paused (`stopped`) and not archived)
+        and `team_name` names your team on it (else None).
         `past_due` is True when you have not achieved it and its due date
         passed; `due_soon` when it is still `todo` and due within 7 days
         (never both). Every cell the platform serves carries the two
