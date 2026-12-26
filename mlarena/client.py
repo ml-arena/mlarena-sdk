@@ -2871,7 +2871,8 @@ class MLArenaClient:
           `set_scoring_form` when it is obvious: the only column whose name
           says "id" (`id`, `row_id`, `PassengerId`) and whose values name
           each row once, else None;
-          `ground_truth_error` when the file there cannot be read or does not
+          `ground_truth_error` when the file there cannot be read, has
+          fewer than two named columns while `can_generate`, or does not
           fit the recorded choice. `ground_truth_max_rows`: the most rows the
           form reads (a larger ground truth is refused at upload).
         - `scoring_private_ground_truth`: whether env.py also scores a
